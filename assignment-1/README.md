@@ -32,3 +32,10 @@ npx expo start      # press i for iOS simulator, a for Android, w for web
 - Home calls `router.push({ pathname: '/category/[id]', params: { id: category.id } })` inside the card press callback.
 - The category screen reads `id` with `useLocalSearchParams<{ id: string }>()`, looks it up with `categories.find(...)`, and sets the header with `category?.name ?? 'Category'`.
 - Unknown IDs (e.g. `/category/999`) render "Category not found" with a Back to Home button; the header back arrow returns to Home.
+
+## Milestone 4 — Product data + reusable ProductCard
+
+- `src/data/products.ts` exports the `Product` type (`id, categoryId, name, price: number, quantity, image`) and 17 campus products across 5 categories (2–4 each). Every `categoryId` matches a real `Category.id`; Campus Merch (`6`) is intentionally empty.
+- `src/components/ProductCard.tsx` takes `product: Product` and `onAdd: (product: Product) => void`; it shows image, name (max 2 lines), pack size, `₹` price and an ADD `Pressable`.
+- The category screen uses `products.filter(p => p.categoryId === id)` and renders cards with `ScrollView` + `map` (key = `product.id`).
+- ADD shows a product-specific "Cart coming soon" `Alert` — no cart state.
