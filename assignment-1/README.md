@@ -24,3 +24,11 @@ npx expo start      # press i for iOS simulator, a for Android, w for web
 - `src/data/categories.ts` exports the `Category` type and six original campus categories.
 - `src/components/CategoryCard.tsx` takes `category: Category` and an `onPress(category)` callback and renders an accessible `Pressable` with an `Image` and name.
 - Home renders `categories.map(...)` (key = `category.id`) into a two-column `flexWrap` grid. Tapping a card shows an `Alert` with that category's name.
+
+## Milestone 3 — Category navigation
+
+- `src/app/_layout.tsx` is the root **Stack**; `src/app/(tabs)/_layout.tsx` holds the native tab navigator (Home, Explore).
+- One dynamic screen `src/app/category/[id].tsx` serves every category.
+- Home calls `router.push({ pathname: '/category/[id]', params: { id: category.id } })` inside the card press callback.
+- The category screen reads `id` with `useLocalSearchParams<{ id: string }>()`, looks it up with `categories.find(...)`, and sets the header with `category?.name ?? 'Category'`.
+- Unknown IDs (e.g. `/category/999`) render "Category not found" with a Back to Home button; the header back arrow returns to Home.
