@@ -1,0 +1,8 @@
+# React Native Assignments — CampusStore
+
+| Folder | Brief | Milestones / tags |
+|---|---|---|
+| [`assignment-1/`](assignment-1) | [Assignment 1 — CampusStore (Class 1 & 2)](https://github.com/mrinal1224/React-Native-2028/blob/main/assignments/1.md) | `assignment-1` … `assignment-5` |
+| [`assignment-2/`](assignment-2) | [Assignment 2 — Week 3 Supabase backend & live catalogue](https://github.com/mrinal1224/React-Native-2028/blob/main/assignments/2.md) | `assignment-6` … `assignment-10` |
+
+Each folder is a standalone Expo project (`cd <folder> && npm install && npx expo start`).
