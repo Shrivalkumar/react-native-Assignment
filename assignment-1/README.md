@@ -1,41 +1,128 @@
 # CampusStore (campusstore-mobile)
 
-A campus-essentials browsing app built with Expo + React Native + TypeScript.
+A campus-essentials **browsing** app — stationery, snacks, study gear, bottles and room
+essentials from the store next to the library. Built with Expo, React Native, TypeScript
+and Expo Router using only core RN components, `StyleSheet` and local mock arrays.
+It is not a checkout app: **ADD** only shows a product-specific "cart coming soon" alert.
 
 ## Run
 
 ```bash
 npm install
-npx expo start      # press i for iOS simulator, a for Android, w for web
+npx expo start        # scan the QR code with Expo Go, or press i / a / w
+npx tsc --noEmit      # type-check
 ```
 
-## Milestone 1 — Static home shell
+## Navigation flow
 
-- `SafeAreaView` (top/left/right edges) wraps a `ScrollView`.
-- Header: app name, tagline "Ready for your next class" and a campus location badge laid out in a `flexDirection: 'row'` row.
-- Uncontrolled search `TextInput` with a descriptive placeholder.
-- "Shop by Category" section title + intro text (cards come in milestone 2).
-- All styles live in `StyleSheet.create`; every string is inside `<Text>`.
+```text
+Root Stack (src/app/_layout.tsx)
+├── (tabs)  — native tab navigator, header hidden
+│   ├── Home     (index.tsx)    search preview + category grid
+│   │      └── tap a CategoryCard → router.push('/category/[id]', { id })
+│   └── Explore  (explore.tsx)  store info
+└── category/[id]               pushed on the root Stack (header + back arrow)
+       ├── valid id, has products → 2-column FlatList of ProductCards → ADD → Alert
+       ├── valid id, 0 products   → ListEmptyComponent ("Shelf is empty for now")
+       └── unknown id             → separate "404 · Category not found" view + Back to Home
+```
 
-## Milestone 2 — Interactive Home + data-driven categories
+## Folder tree
 
-- `searchQuery` state drives a **controlled** `TextInput` (`value` + `onChangeText`).
-- "Clear" button renders only while the input is non-empty; "Searching for: …" preview renders only when `searchQuery.trim()` is non-empty (no filtering yet).
-- `src/data/categories.ts` exports the `Category` type and six original campus categories.
-- `src/components/CategoryCard.tsx` takes `category: Category` and an `onPress(category)` callback and renders an accessible `Pressable` with an `Image` and name.
-- Home renders `categories.map(...)` (key = `category.id`) into a two-column `flexWrap` grid. Tapping a card shows an `Alert` with that category's name.
+```text
+src/
+  app/
+    _layout.tsx            root Stack
+    (tabs)/
+      _layout.tsx          NativeTabs: Home, Explore
+      index.tsx            Home screen
+      explore.tsx          Explore screen
+    category/
+      [id].tsx             single dynamic category screen
+  components/
+    CategoryCard.tsx       reusable category tile (Pressable + Image)
+    ProductCard.tsx        reusable product card with ADD
+  constants/
+    colors.ts              shared palette
+  data/
+    categories.ts          Category type + 6 categories
+    products.ts            Product type + 17 products
+docs/screenshots/          README screenshots
+```
 
-## Milestone 3 — Category navigation
+## TypeScript models
 
-- `src/app/_layout.tsx` is the root **Stack**; `src/app/(tabs)/_layout.tsx` holds the native tab navigator (Home, Explore).
-- One dynamic screen `src/app/category/[id].tsx` serves every category.
-- Home calls `router.push({ pathname: '/category/[id]', params: { id: category.id } })` inside the card press callback.
-- The category screen reads `id` with `useLocalSearchParams<{ id: string }>()`, looks it up with `categories.find(...)`, and sets the header with `category?.name ?? 'Category'`.
-- Unknown IDs (e.g. `/category/999`) render "Category not found" with a Back to Home button; the header back arrow returns to Home.
+```ts
+// src/data/categories.ts
+export type Category = {
+  id: string;
+  name: string;
+  image: string;
+};
 
-## Milestone 4 — Product data + reusable ProductCard
+// src/data/products.ts
+export type Product = {
+  id: string;
+  categoryId: string; // refers to Category.id
+  name: string;
+  price: number;      // numeric in data, "₹" added in the UI
+  quantity: string;   // pack size, e.g. "Pack of 6"
+  image: string;
+};
+```
 
-- `src/data/products.ts` exports the `Product` type (`id, categoryId, name, price: number, quantity, image`) and 17 campus products across 5 categories (2–4 each). Every `categoryId` matches a real `Category.id`; Campus Merch (`6`) is intentionally empty.
-- `src/components/ProductCard.tsx` takes `product: Product` and `onAdd: (product: Product) => void`; it shows image, name (max 2 lines), pack size, `₹` price and an ADD `Pressable`.
-- The category screen uses `products.filter(p => p.categoryId === id)` and renders cards with `ScrollView` + `map` (key = `product.id`).
-- ADD shows a product-specific "Cart coming soon" `Alert` — no cart state.
+| Category (id) | Products |
+|---|---|
+| Stationery (1) | 3 |
+| Snacks (2) | 3 |
+| Study Gear (3) | 4 |
+| Bottles & Sippers (4) | 3 |
+| Room Essentials (5) | 4 |
+| Campus Merch (6) | 0 — intentionally empty, demonstrates the empty state |
+
+## Milestones
+
+| Tag | What was added |
+|---|---|
+| `assignment-1` | Static Home: `SafeAreaView`, `ScrollView`, header row (name, tagline, campus location) using `flexDirection: 'row'`, uncontrolled search `TextInput`, "Shop by Category" intro, `StyleSheet.create`. |
+| `assignment-2` | Controlled search (`searchQuery` + `value`/`onChangeText`), Clear button only when non-empty, "Searching for: …" preview when `trim()` is non-empty; `Category` type + data; reusable `CategoryCard` with `onPress` callback; `categories.map` into a `flexWrap` 2-column grid; tap → Alert. |
+| `assignment-3` | Root `Stack` + `(tabs)` native tabs; `category/[id].tsx`; `router.push({ pathname: '/category/[id]', params: { id } })`; typed `useLocalSearchParams`; `categories.find`; title via `category?.name ?? 'Category'`; "Category not found". |
+| `assignment-4` | `Product` type + 17 products; `ProductCard` with typed `onAdd`; `products.filter(p => p.categoryId === id)` rendered with `ScrollView` + `map`; ADD → product-specific Alert. |
+| `assignment-5` | Product list moved to `FlatList` (`data`, `renderItem`, `keyExtractor`, `numColumns={2}`, `columnWrapperStyle`, `ListHeaderComponent` with title + count, `ListEmptyComponent`); distinct not-found view; odd-count last card keeps half width; final README. |
+
+## Test scenarios
+
+| # | Scenario | Expected | Result |
+|---|---|---|---|
+| 1 | Launch app | Home shows header, search, category grid; tabs visible | ✅ |
+| 2 | Type "  graph paper " | Clear appears; preview shows "Searching for: graph paper" (trimmed); categories are **not** filtered | ✅ |
+| 3 | Tap Clear | Input empties, Clear and preview disappear | ✅ |
+| 4 | Tap each of the 6 categories | Category screen opens with the matching title | ✅ |
+| 5 | Open Study Gear | 4 cards, 2 per row, "4 items on the shelf" | ✅ |
+| 6 | Open Snacks (3 items) | Last card stays half width, not stretched | ✅ |
+| 7 | Tap ADD on "Wireless Mouse" | Alert "Cart coming soon" naming Wireless Mouse (₹549); nothing else changes | Check on device (Expo Go) — `Alert` is a no-op on web |
+| 8 | Open Campus Merch | Header "0 items on the shelf" + "Shelf is empty for now" | ✅ |
+| 9 | Open `/category/999` | "404 · Category not found" + Back to Home (different from #8) | ✅ |
+| 10 | Back arrow / Back to Home | Returns to Home with tabs | ✅ |
+| 11 | Explore tab | Explore screen renders; Home tab returns to Home | ✅ |
+| 12 | `npx tsc --noEmit` | No type errors | ✅ |
+
+## Screenshots
+
+Captured from the web build at a 390 × 844 phone viewport. On web, Expo Router's native
+tabs render as a floating pill at the top of the screen; on iOS/Android they appear as the
+normal bottom tab bar.
+
+| Home + search preview | Category grid | Odd-count grid |
+|---|---|---|
+| ![Home](docs/screenshots/01-home-search.png) | ![Grid](docs/screenshots/02-category-grid.png) | ![Odd](docs/screenshots/03-odd-count-grid.png) |
+
+| Valid empty category | Unknown category | Explore tab |
+|---|---|---|
+| ![Empty](docs/screenshots/04-empty-category.png) | ![Not found](docs/screenshots/05-category-not-found.png) | ![Explore](docs/screenshots/06-explore-tab.png) |
+
+## Notes
+
+- Product and category photos are Unsplash images loaded over HTTPS. If the network blocks
+  them, each image area keeps a tinted background so the card layout and text stay readable.
+- Out of scope by design: cart state, quantities, persistence, auth, APIs.

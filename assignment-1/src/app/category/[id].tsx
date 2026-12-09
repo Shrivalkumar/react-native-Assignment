@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import ProductCard from '@/components/ProductCard';
@@ -27,22 +27,38 @@ export default function CategoryScreen() {
       <Stack.Screen options={{ title: category?.name ?? 'Category' }} />
 
       {category ? (
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.title}>{category.name}</Text>
-          <Text style={styles.meta}>
-            {categoryProducts.length} {categoryProducts.length === 1 ? 'item' : 'items'} on the shelf
-          </Text>
-
-          <View style={styles.grid}>
-            {categoryProducts.map((product) => (
-              <View key={product.id} style={styles.gridCell}>
-                <ProductCard product={product} onAdd={handleAdd} />
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+        <FlatList
+          data={categoryProducts}
+          keyExtractor={(item) => item.id}
+          numColumns={2}
+          renderItem={({ item }) => (
+            <View style={styles.gridCell}>
+              <ProductCard product={item} onAdd={handleAdd} />
+            </View>
+          )}
+          columnWrapperStyle={styles.row}
+          contentContainerStyle={styles.listContent}
+          ListHeaderComponent={
+            <View style={styles.listHeader}>
+              <Text style={styles.title}>{category.name}</Text>
+              <Text style={styles.meta}>
+                {categoryProducts.length} {categoryProducts.length === 1 ? 'item' : 'items'} on the shelf
+              </Text>
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyTitle}>Shelf is empty for now</Text>
+              <Text style={styles.emptyText}>
+                {category.name} is a real category, but nothing is stocked right now. Check back
+                after the Monday restock.
+              </Text>
+            </View>
+          }
+        />
       ) : (
         <View style={styles.notFound}>
+          <Text style={styles.notFoundCode}>404</Text>
           <Text style={styles.notFoundTitle}>Category not found</Text>
           <Text style={styles.notFoundText}>
             We couldn&apos;t find a category with ID &quot;{id ?? 'unknown'}&quot;.
@@ -64,8 +80,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.paper,
   },
-  content: {
-    padding: 16,
+  listContent: {
+    paddingHorizontal: 10,
+    paddingVertical: 16,
+    flexGrow: 1,
+  },
+  listHeader: {
+    marginBottom: 14,
+    paddingHorizontal: 6,
+  },
+  row: {
+    justifyContent: 'flex-start',
   },
   title: {
     fontSize: 26,
@@ -76,16 +101,35 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.muted,
     marginTop: 2,
-    marginBottom: 14,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
   },
   gridCell: {
-    width: '48%',
-    marginBottom: 14,
+    // Each cell takes half the row; maxWidth keeps a lone last card from stretching.
+    flex: 1,
+    maxWidth: '50%',
+    paddingHorizontal: 6,
+    marginBottom: 12,
+  },
+  emptyState: {
+    marginHorizontal: 6,
+    alignItems: 'center',
+    padding: 24,
+    marginTop: 24,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: Colors.muted,
+    gap: 6,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  emptyText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: Colors.muted,
+    textAlign: 'center',
   },
   notFound: {
     flex: 1,
@@ -93,6 +137,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
     gap: 10,
+  },
+  notFoundCode: {
+    fontSize: 56,
+    fontWeight: '900',
+    color: Colors.border,
   },
   notFoundTitle: {
     fontSize: 22,
