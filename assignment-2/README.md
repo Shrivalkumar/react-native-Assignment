@@ -114,3 +114,52 @@ Full results: [`database/evidence/a7_query_results.md`](database/evidence/a7_que
 
 No destructive bulk updates were run. SQL files and evidence contain no credentials.
 The app still uses the local arrays at this milestone.
+
+---
+
+## A8 — Secure and test the Data API
+
+**Script:** [`database/permissions.sql`](database/permissions.sql) ·
+**Evidence:** [`database/evidence/a8_api_tests.md`](database/evidence/a8_api_tests.md) ·
+**Postman collection:** [`postman/CampusStore.postman_collection.json`](postman/CampusStore.postman_collection.json)
+
+### Keys: what goes where
+
+| Credential | In the mobile app? | Why |
+|---|---|---|
+| Project URL | ✅ yes | Just the API address. |
+| Publishable key (`sb_publishable_…`) | ✅ yes | Identifies the project and makes requests run as the low-privilege `anon` role. What it can do is limited entirely by grants + RLS. |
+| Secret / service-role key | ❌ never | Bypasses RLS and has full read/write. Anyone who unpacks the app bundle could rewrite prices or delete the catalogue. |
+| Database password | ❌ never | Direct Postgres login as the owner, so it bypasses the API, grants and policies. |
+
+### Three layers of protection
+
+1. **Table exposure (Data API).** The Data API serves the `public` schema, which is what makes
+   `/rest/v1/category` and `/rest/v1/products` reachable over HTTP. Auto-expose of new tables is off.
+   Exposure says *the URL exists*; it says nothing about what is allowed.
+2. **Operation privileges (GRANT).** `anon` and `authenticated` have only `SELECT` on both tables.
+   With no `UPDATE`/`INSERT`/`DELETE` privilege, Postgres refuses a write before looking at any row
+   (`42501 permission denied`).
+3. **Row policies (RLS).** RLS is enabled. A single `FOR SELECT … USING (true)` policy per table
+   decides *which rows* a permitted `SELECT` returns (all of them, because the catalogue is public).
+   There are no write policies, so writes stay blocked even if a write privilege were granted by mistake.
+
+A query in the SQL Editor runs as the `postgres` owner, so it proves nothing about public
+access. That's why the tests below go through the HTTP API with the publishable key.
+
+### Postman results (8 requests, 16 assertions, 0 failures)
+
+| Test | Result |
+|---|---|
+| GET all categories | 200, 6 rows |
+| GET all products | 200, 17 rows |
+| GET `category_id=eq.3` | 200, only Study Gear |
+| GET `price=lt.100&order=price.asc` | 200, ascending 20 → 85 |
+| **PATCH** price (no-op) with guest key | **401 — `permission denied for table products`** |
+| GET same product afterwards | price unchanged (20) |
+| **POST** new product with guest key | **401 — denied** |
+
+To run it in Postman: import the collection, create an environment from
+[`postman/CampusStore.postman_environment.example.json`](postman/CampusStore.postman_environment.example.json),
+fill in `baseUrl` and `apikey` (publishable key only), then run the collection.
+No real keys are stored in the collection, the environment example or the evidence files.
