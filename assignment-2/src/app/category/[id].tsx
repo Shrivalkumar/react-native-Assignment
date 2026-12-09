@@ -1,19 +1,90 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import ProductCard from '@/components/ProductCard';
 import { Colors } from '@/constants/colors';
-import { categories } from '@/data/categories';
-import { products, type Product } from '@/data/products';
+import { toCategory, type Category } from '@/types/category';
+import { toProduct, type Product } from '@/types/product';
+import { supabase, supabaseConfigError } from '@utils/supabase';
+
+type ScreenStatus = 'loading' | 'error' | 'not-found' | 'ready';
+
+// UI-only filler so an odd last card keeps half width. Never stored in the database.
+type LayoutCell = { id: string; isLayoutCell: true };
+type GridItem = Product | LayoutCell;
+
+const isLayoutCell = (item: GridItem): item is LayoutCell => 'isLayoutCell' in item;
 
 export default function CategoryScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const routeId = String(id ?? '');
 
-  // find -> exactly one category (or undefined); filter -> every product linked to it.
-  const category = categories.find((item) => item.id === id);
-  const categoryProducts = products.filter((product) => product.categoryId === id);
+  const [status, setStatus] = useState<ScreenStatus>('loading');
+  const [category, setCategory] = useState<Category | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Re-runs whenever the route id changes (e.g. switching categories).
+  useEffect(() => {
+    let isActive = true;
+
+    // Clear the previous category's data so it never flashes on the new screen.
+    setStatus('loading');
+    setCategory(null);
+    setProducts([]);
+    setErrorMessage(null);
+
+    const load = async () => {
+      if (!supabase) {
+        setErrorMessage(supabaseConfigError);
+        setStatus('error');
+        return;
+      }
+
+      // Database ids are positive integers; anything else can't match a category.
+      if (!/^\d+$/.test(routeId)) {
+        setStatus('not-found');
+        return;
+      }
+
+      // Category details and its products are independent, so request them together.
+      const [categoryResult, productsResult] = await Promise.all([
+        supabase.from('category').select('id, name, image').eq('id', routeId).maybeSingle(),
+        supabase
+          .from('products')
+          .select('id, name, image, category_id, quantity, price')
+          .eq('category_id', routeId)
+          .order('name', { ascending: true }),
+      ]);
+
+      if (!isActive) return; // the user already navigated elsewhere
+
+      const requestError = categoryResult.error ?? productsResult.error;
+      if (requestError) {
+        setErrorMessage(requestError.message);
+        setStatus('error');
+        return;
+      }
+
+      if (!categoryResult.data) {
+        setStatus('not-found');
+        return;
+      }
+
+      setCategory(toCategory(categoryResult.data));
+      setProducts((productsResult.data ?? []).map(toProduct));
+      setStatus('ready');
+    };
+
+    load();
+
+    return () => {
+      isActive = false;
+    };
+  }, [routeId]);
 
   const handleAdd = (product: Product) => {
     Alert.alert(
@@ -22,54 +93,79 @@ export default function CategoryScreen() {
     );
   };
 
+  const goHome = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  const gridData: GridItem[] =
+    products.length % 2 === 1 ? [...products, { id: 'layout-cell', isLayoutCell: true }] : products;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
       <Stack.Screen options={{ title: category?.name ?? 'Category' }} />
 
-      {category ? (
+      {status === 'loading' && (
+        <View style={styles.centered}>
+          <ActivityIndicator color={Colors.navy} size="large" />
+          <Text style={styles.mutedText}>Loading products…</Text>
+        </View>
+      )}
+
+      {status === 'error' && (
+        <View style={styles.centered}>
+          <Text style={styles.errorTitle}>Couldn&apos;t load this category</Text>
+          <Text style={styles.mutedText}>{errorMessage}</Text>
+          <Pressable accessibilityRole="button" onPress={goHome} style={styles.backButton}>
+            <Text style={styles.backButtonText}>Back to Home</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {status === 'not-found' && (
+        <View style={styles.centered}>
+          <Text style={styles.notFoundCode}>404</Text>
+          <Text style={styles.notFoundTitle}>Category not found</Text>
+          <Text style={styles.mutedText}>
+            We couldn&apos;t find a category with ID &quot;{routeId || 'unknown'}&quot;.
+          </Text>
+          <Pressable accessibilityRole="button" onPress={goHome} style={styles.backButton}>
+            <Text style={styles.backButtonText}>Back to Home</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {status === 'ready' && category && (
         <FlatList
-          data={categoryProducts}
+          data={gridData}
           keyExtractor={(item) => item.id}
           numColumns={2}
-          renderItem={({ item }) => (
-            <View style={styles.gridCell}>
-              <ProductCard product={item} onAdd={handleAdd} />
-            </View>
-          )}
+          renderItem={({ item }) =>
+            isLayoutCell(item) ? (
+              <View style={styles.gridCell} />
+            ) : (
+              <View style={styles.gridCell}>
+                <ProductCard product={item} onAdd={handleAdd} />
+              </View>
+            )
+          }
           columnWrapperStyle={styles.row}
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
             <View style={styles.listHeader}>
               <Text style={styles.title}>{category.name}</Text>
               <Text style={styles.meta}>
-                {categoryProducts.length} {categoryProducts.length === 1 ? 'item' : 'items'} on the shelf
+                {products.length} {products.length === 1 ? 'item' : 'items'} on the shelf
               </Text>
             </View>
           }
           ListEmptyComponent={
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>Shelf is empty for now</Text>
-              <Text style={styles.emptyText}>
+              <Text style={styles.mutedText}>
                 {category.name} is a real category, but nothing is stocked right now. Check back
                 after the Monday restock.
               </Text>
             </View>
           }
         />
-      ) : (
-        <View style={styles.notFound}>
-          <Text style={styles.notFoundCode}>404</Text>
-          <Text style={styles.notFoundTitle}>Category not found</Text>
-          <Text style={styles.notFoundText}>
-            We couldn&apos;t find a category with ID &quot;{id ?? 'unknown'}&quot;.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-            style={styles.backButton}>
-            <Text style={styles.backButtonText}>Back to Home</Text>
-          </Pressable>
-        </View>
       )}
     </SafeAreaView>
   );
@@ -79,6 +175,13 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.paper,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 10,
   },
   listContent: {
     paddingHorizontal: 10,
@@ -103,9 +206,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   gridCell: {
-    // Each cell takes half the row; maxWidth keeps a lone last card from stretching.
     flex: 1,
-    maxWidth: '50%',
     paddingHorizontal: 6,
     marginBottom: 12,
   },
@@ -125,18 +226,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.navy,
   },
-  emptyText: {
+  mutedText: {
     fontSize: 14,
     lineHeight: 20,
     color: Colors.muted,
     textAlign: 'center',
   },
-  notFound: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    gap: 10,
+  errorTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: Colors.danger,
+    textAlign: 'center',
   },
   notFoundCode: {
     fontSize: 56,
@@ -147,12 +247,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '800',
     color: Colors.danger,
-  },
-  notFoundText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: Colors.muted,
-    textAlign: 'center',
   },
   backButton: {
     marginTop: 8,

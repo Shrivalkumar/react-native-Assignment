@@ -1,16 +1,93 @@
 # CampusStore — Week 3: Supabase backend & live catalogue
 
-This folder continues the CampusStore app from [`../assignment-1`](../assignment-1) (A1–A5)
-and moves its catalogue into a Supabase (PostgreSQL) backend.
+CampusStore continues from [`../assignment-1`](../assignment-1) (A1–A5). The catalogue now lives
+in a Supabase PostgreSQL database and the Expo app reads it live, so the campus store can change
+categories, products, prices and photos **without an app release**. It is still a browsing app:
+ADD only shows a product-specific "cart coming soon" alert.
 
 Milestones are tagged `assignment-6` … `assignment-10`.
 
-## Run
+## Setup
 
 ```bash
 npm install
-npx expo start
+cp .env.example .env
+#   EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+#   EXPO_PUBLIC_SUPABASE_KEY=<publishable key>     # never the secret / service-role key
+npx expo start --clear
+npx tsc --noEmit                                   # type-check
 ```
+
+New Supabase project? Run these in the SQL Editor in order:
+[`database/schema.sql`](database/schema.sql) → [`database/seed.sql`](database/seed.sql) →
+[`database/permissions.sql`](database/permissions.sql).
+
+## Architecture
+
+```text
+Expo app (React Native + Expo Router)
+│
+├── utils/supabase.ts ── createClient(EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_KEY)
+│
+├── (tabs)/index.tsx  Home
+│     useEffect([])  → from('category').select('id, name, image').order('id')
+│     states: loading · error · empty · CategoryCard grid
+│     tap card → router.push('/category/[id]', { id })        id normalized to string
+│
+└── category/[id].tsx
+      useEffect([routeId]) → Promise.all([
+          from('category').select(...).eq('id', id).maybeSingle(),
+          from('products').select(...).eq('category_id', id).order('name') ])
+      states: loading · error · not found · empty (ListEmptyComponent) · 2-column FlatList
+                    │
+                    ▼  HTTPS  /rest/v1/…   apikey: publishable key  →  role "anon"
+Supabase Data API (PostgREST, schema "public")
+                    │  GRANT: SELECT only     RLS: SELECT policy using (true)
+                    ▼
+PostgreSQL:  category 1 ──< many products   (products.category_id → category.id)
+```
+
+## Folder tree
+
+```text
+assignment-2/
+  database/
+    schema.sql              A6 tables, constraints, RLS on
+    a6_constraint_tests.sql A6 controlled tests
+    seed.sql                A7 idempotent seed (6 categories, 17 products)
+    queries.sql             A7 query exercises
+    permissions.sql         A8 grants + RLS read policies
+    evidence/               recorded results (A6, A7, A8)
+  postman/                  A8 collection + blank environment example
+  utils/
+    supabase.ts             Supabase client + config check
+  src/
+    app/
+      _layout.tsx           root Stack
+      (tabs)/_layout.tsx    native tabs: Home, Explore
+      (tabs)/index.tsx      Home (live categories)
+      (tabs)/explore.tsx
+      category/[id].tsx     live category + products
+    components/
+      CategoryCard.tsx
+      ProductCard.tsx
+    constants/colors.ts
+    types/
+      category.ts           Category, CategoryRow, toCategory
+      product.ts            Product, ProductRow, toProduct
+  docs/screenshots/
+  .env.example              blank placeholders (.env is git-ignored)
+```
+
+## Security model (summary)
+
+| Layer | Setting |
+|---|---|
+| Client credentials | Project URL + **publishable key** only. Secret/service-role key and DB password never leave the Supabase dashboard. |
+| Exposure | Data API serves `public`; auto-expose of new tables is off |
+| Privileges | `anon`, `authenticated`: `SELECT` on `category` and `products`, nothing else |
+| Row policies | RLS on; one `FOR SELECT USING (true)` policy per table; no write policies |
+| Proof | Guest-key `PATCH` and `POST` return **401 / 42501**, and the data is unchanged (A8) |
 
 ---
 
@@ -216,3 +293,64 @@ the local files.
 | Live | Edited in DB | Empty | Request error | Missing config |
 |---|---|---|---|---|
 | ![](docs/screenshots/a9-01-live-categories.png) | ![](docs/screenshots/a9-02-db-edit-visible.png) | ![](docs/screenshots/a9-03-empty-catalogue.png) | ![](docs/screenshots/a9-04-request-error.png) | ![](docs/screenshots/a9-05-missing-config.png) |
+
+---
+
+## A10 — Live product catalogue
+
+### Changes
+
+- `Product` moved to [`src/types/product.ts`](src/types/product.ts) with database naming:
+  `id, name, image, category_id, quantity, price`. `categoryId` is gone everywhere.
+  `toProduct()` normalizes ids to strings and `price` (Postgres `numeric`) to a `number`.
+- [`src/app/category/[id].tsx`](src/app/category/[id].tsx):
+  - Requests the category (`.eq('id', id).maybeSingle()`) and its products
+    (`.eq('category_id', id)`, filtered **on the server**) together with `Promise.all`.
+  - The `useEffect` depends on `[routeId]`, so it refetches when the route id changes. It first resets
+    category/products/error so stale data never shows, and an `isActive` cleanup flag drops responses
+    that arrive after navigating away.
+  - Separate UI for **loading**, **request error**, **category not found** (`maybeSingle()` returned
+    `null`, or the id isn't a positive integer) and **valid empty category** (`ListEmptyComponent`).
+  - Two-column `FlatList` with `keyExtractor={item => item.id}`, header title and real product count.
+    For odd counts a **layout-only cell** (`{ id: 'layout-cell', isLayoutCell: true }`) is appended to
+    the FlatList data so the last card keeps half width. It is never written to the database and is
+    excluded from the header count.
+- **Local catalogue removed:** `src/data/categories.ts` and `src/data/products.ts` are deleted and no
+  runtime code imports them. Every category and product now comes from Supabase.
+- `ProductCard` is reused unchanged apart from its type import; ADD is still only a product-specific `Alert`.
+
+### Test scenarios (run 2026-12-09 against my Supabase project)
+
+| # | Scenario | Result |
+|---|---|---|
+| 1 | Open each populated category (1–5) | Only that category's products, fetched from Supabase ✅ |
+| 2 | Snacks (3 products) | Equal-width cards, layout cell fills the gap, header says **3** items ✅ |
+| 3 | Campus Merch (valid, 0 products) | "Shelf is empty for now" ✅ |
+| 4 | `/category/999` (numeric, unknown) | "404 · Category not found" ✅ |
+| 5 | `/category/abc` (not numeric) | "Category not found", no request error ✅ |
+| 6 | Revoke `SELECT` on products temporarily | "Couldn't load this category — permission denied for table products" (distinct from 3 and 4); grant restored ✅ |
+| 7 | Insert "Geometry Box (A10 test)" into Stationery via SQL → reopen | New product visible, count 3 → 4, no source edit; test row deleted afterwards ✅ |
+| 8 | Update Choco-Chunk Cookies price 60 → 55 → reopen Snacks | Shows ₹55; restored to ₹60 ✅ |
+| 9 | Home → Snacks → Back → Room Essentials | Correct products on each screen, no stale cards ✅ |
+| 10 | A7 image update (Ergonomic Desk Chair) | New photo displayed in Room Essentials ✅ |
+| 11 | Home search preview, Clear, tabs | Unchanged from A9 ✅ |
+| 12 | ADD | Product-specific "Cart coming soon" alert. `Alert` is a no-op on web, so check on device ⚠️ |
+| 13 | `npx tsc --noEmit` | No errors ✅ |
+
+### Known limitations
+
+- Images are Unsplash photos loaded over HTTPS (one test row used a `placehold.co` placeholder).
+  If the network or image host fails, each card keeps a tinted image area and all text stays readable.
+- Screenshots come from the web build at a 390 × 844 phone viewport. On web the native tabs render
+  as a floating pill at the top; on iOS/Android they are the normal bottom tab bar.
+- Product lists are refetched when a category screen opens; there is no realtime subscription (out of scope).
+
+### Screenshots
+
+| Live products | Odd count + layout cell | Valid empty category | Not found |
+|---|---|---|---|
+| ![](docs/screenshots/a10-01-live-products.png) | ![](docs/screenshots/a10-02-odd-count-layout-cell.png) | ![](docs/screenshots/a10-03-valid-empty-category.png) | ![](docs/screenshots/a10-04-category-not-found.png) |
+
+| Request error | Inserted product appears | Price update appears |
+|---|---|---|
+| ![](docs/screenshots/a10-05-request-error.png) | ![](docs/screenshots/a10-06-new-product-visible.png) | ![](docs/screenshots/a10-07-price-update-visible.png) |
