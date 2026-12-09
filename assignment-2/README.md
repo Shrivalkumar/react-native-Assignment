@@ -61,3 +61,56 @@ Results: [`database/evidence/a6_constraint_tests.md`](database/evidence/a6_const
 
 The app is unchanged at this milestone and still uses the local arrays from A5.
 No passwords or keys are stored in this repository.
+
+---
+
+## A7 — Seed and query the campus catalogue
+
+### Seed — [`database/seed.sql`](database/seed.sql) (batch SQL insertion)
+
+- **6 categories:** Stationery, Snacks, Study Gear, Bottles & Sippers, Room Essentials, Campus Merch.
+- **17 products**, at least 2 in every populated category. Snacks and Bottles & Sippers each
+  have **3** (odd counts, used later for the grid layout cell). Campus Merch has **0**, a valid
+  empty category for the app's empty state.
+- Category IDs are **resolved by name** with a `JOIN` (`join public.category c on c.name = v.category_name`),
+  so the seed never assumes sequential IDs.
+- **No duplicate seeds:** categories use `ON CONFLICT (name) DO NOTHING`; products are inserted
+  only `WHERE NOT EXISTS` a row with the same name in the same category. The seed was run twice
+  and the counts did not change.
+- Numeric prices, pack-size text, and HTTPS images (Unsplash photos). No temporary placeholder
+  images are used in the seed.
+
+| Category | id | Products |
+|---|---|---|
+| Stationery | 1 | 3 |
+| Snacks | 2 | 3 |
+| Study Gear | 3 | 4 |
+| Bottles & Sippers | 4 | 3 |
+| Room Essentials | 5 | 4 |
+| Campus Merch | 6 | 0 |
+
+### Manual Table Editor insertion
+
+> **To do (student):** add one row by hand in Supabase → Table Editor → `products` → Insert row,
+> and screenshot it for the submission:
+> `name = Sticky Notes Cube`, `image = https://placehold.co/400x400/png?text=Sticky+Notes`
+> (**temporary placeholder image**), `quantity = 400 sheets`, `price = 99`, `category_id = 1`.
+> It is deliberately **not** in `seed.sql`, so re-running the seed never duplicates it.
+
+### Query exercises — [`database/queries.sql`](database/queries.sql)
+
+Full results: [`database/evidence/a7_query_results.md`](database/evidence/a7_query_results.md)
+
+| # | Question | Technique | Result summary |
+|---|---|---|---|
+| Q1 | All categories / all products | `SELECT … ORDER BY id` | 6 categories, 17 products |
+| Q2 | Products in Study Gear | `WHERE category_id = (subquery by name)` | 4 rows |
+| Q3 | Name contains "bottle" (any case) | `ILIKE '%bottle%'` | Gym Shaker Bottle, Insulated Steel Bottle |
+| Q4a | Price below ₹100 | `WHERE price < 100` | 5 rows (₹20 water … ₹85 notebook) |
+| Q4b | Sort by price ascending | `ORDER BY price ASC` | ₹20 → ₹2499 |
+| Q5 | Products with category names | `JOIN category` | 17 rows |
+| Q6 | Products per category incl. empty | `LEFT JOIN … GROUP BY … COUNT(p.id)` | Campus Merch shows 0 |
+| Q7 | Update one image | `UPDATE … WHERE name = … AND category_id = …` | exactly **1 row** (Ergonomic Desk Chair) changed, verified with a follow-up `SELECT` |
+
+No destructive bulk updates were run. SQL files and evidence contain no credentials.
+The app still uses the local arrays at this milestone.
