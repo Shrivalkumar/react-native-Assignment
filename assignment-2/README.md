@@ -163,3 +163,56 @@ To run it in Postman: import the collection, create an environment from
 [`postman/CampusStore.postman_environment.example.json`](postman/CampusStore.postman_environment.example.json),
 fill in `baseUrl` and `apikey` (publishable key only), then run the collection.
 No real keys are stored in the collection, the environment example or the evidence files.
+
+---
+
+## A9 — Expo SDK + live Home categories
+
+### Setup
+
+```bash
+npm install                      # includes @supabase/supabase-js
+cp .env.example .env             # then fill in:
+# EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+# EXPO_PUBLIC_SUPABASE_KEY=<publishable key>   ← never the secret/service-role key
+npx expo start --clear           # restart after editing .env
+```
+
+`.env` is git-ignored; only [`.env.example`](.env.example) (blank values) is committed.
+
+### What changed
+
+- [`utils/supabase.ts`](utils/supabase.ts) creates one client from `EXPO_PUBLIC_SUPABASE_URL` and
+  `EXPO_PUBLIC_SUPABASE_KEY`. If either is missing it exports `supabase = null` plus a readable
+  `supabaseConfigError` instead of crashing. Session persistence is off because there is no login.
+- `Category` moved to [`src/types/category.ts`](src/types/category.ts) with a `CategoryRow` (DB shape,
+  numeric `id`) and `toCategory()`, which normalizes `id` to a string for routing.
+- **Home** (`src/app/(tabs)/index.tsx`) uses `useState` + `useEffect(..., [])` to fetch once per mount:
+  `supabase.from('category').select('id, name, image').order('id')`. An `isActive` flag is cleared in the
+  effect cleanup so a response that arrives after unmount never updates state.
+- Four distinct UI states: **loading** (spinner), **error** (request or config message), **empty**
+  ("No categories yet"), and **data** (the existing reusable `CategoryCard` grid). There is no silent
+  fallback to the local array.
+- Search preview, Clear button, tabs and `router.push('/category/[id]')` are unchanged.
+
+### Known limitation (intermediate checkpoint)
+
+The **category detail screen still uses the A5 local arrays** (`src/data/categories.ts`,
+`src/data/products.ts`). Their IDs (`'1'`–`'6'`) were aligned with the seeded database IDs, so tapping
+a live category opens the matching local screen. A10 replaces this with live product queries and deletes
+the local files.
+
+### Test evidence
+
+| Scenario | How it was produced | Result |
+|---|---|---|
+| Live categories | Normal run against my Supabase project | 6 categories rendered from the DB |
+| DB edit without source change | `update category set name = 'Snacks & Chai' where id = 2` → reload Home | New name shown; reverted afterwards |
+| Empty catalogue | Temporarily set the category read policy to `using (false)` → API returns `[]` | "No categories yet"; policy restored to `using (true)` |
+| Request error | Temporarily `revoke select on category from anon` | "Couldn't load categories — permission denied for table category"; grant restored |
+| Missing config | Started Expo with blank `EXPO_PUBLIC_SUPABASE_*` | Readable setup message, no crash |
+| Navigation | Type "lamp" → tap Study Gear | Opens `/category/3` with the Study Gear products |
+
+| Live | Edited in DB | Empty | Request error | Missing config |
+|---|---|---|---|---|
+| ![](docs/screenshots/a9-01-live-categories.png) | ![](docs/screenshots/a9-02-db-edit-visible.png) | ![](docs/screenshots/a9-03-empty-catalogue.png) | ![](docs/screenshots/a9-04-request-error.png) | ![](docs/screenshots/a9-05-missing-config.png) |

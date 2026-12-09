@@ -1,16 +1,64 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import CategoryCard from '@/components/CategoryCard';
 import { Colors } from '@/constants/colors';
-import { categories, type Category } from '@/data/categories';
+import { toCategory, type Category } from '@/types/category';
+import { supabase, supabaseConfigError } from '@utils/supabase';
 
 export default function HomeScreen() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const trimmedQuery = searchQuery.trim();
+
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Fetch categories once per mount.
+  useEffect(() => {
+    let isActive = true; // set to false on unmount so a late response can't update state
+
+    const loadCategories = async () => {
+      if (!supabase) {
+        setErrorMessage(supabaseConfigError);
+        setLoading(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('category')
+        .select('id, name, image')
+        .order('id', { ascending: true });
+
+      if (!isActive) return;
+
+      if (error) {
+        setErrorMessage(error.message);
+        setCategories([]);
+      } else {
+        setErrorMessage(null);
+        setCategories((data ?? []).map(toCategory));
+      }
+      setLoading(false);
+    };
+
+    loadCategories();
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const handleCategoryPress = (category: Category) => {
     router.push({ pathname: '/category/[id]', params: { id: category.id } });
@@ -57,7 +105,7 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {/* Category grid rendered from the local categories array */}
+        {/* Category grid rendered from categories fetched from Supabase */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Shop by Category</Text>
           <Text style={styles.sectionIntro}>
@@ -66,11 +114,30 @@ export default function HomeScreen() {
             campus store next to the library.
           </Text>
 
-          <View style={styles.grid}>
-            {categories.map((category) => (
-              <CategoryCard key={category.id} category={category} onPress={handleCategoryPress} />
-            ))}
-          </View>
+          {loading ? (
+            <View style={styles.statusBox}>
+              <ActivityIndicator color={Colors.navy} />
+              <Text style={styles.statusText}>Loading categories…</Text>
+            </View>
+          ) : errorMessage ? (
+            <View style={[styles.statusBox, styles.errorBox]}>
+              <Text style={styles.errorTitle}>Couldn&apos;t load categories</Text>
+              <Text style={styles.statusText}>{errorMessage}</Text>
+            </View>
+          ) : categories.length === 0 ? (
+            <View style={styles.statusBox}>
+              <Text style={styles.statusTitle}>No categories yet</Text>
+              <Text style={styles.statusText}>
+                The campus store hasn&apos;t added any categories. Check back soon.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.grid}>
+              {categories.map((category) => (
+                <CategoryCard key={category.id} category={category} onPress={handleCategoryPress} />
+              ))}
+            </View>
+          )}
         </View>
 
         <View style={styles.noticeCard}>
@@ -164,6 +231,36 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.highlighter,
     fontWeight: '600',
+  },
+  statusBox: {
+    marginTop: 12,
+    padding: 20,
+    borderRadius: 16,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    gap: 8,
+  },
+  errorBox: {
+    borderColor: Colors.danger,
+    backgroundColor: '#FDECEA',
+  },
+  statusTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  errorTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.danger,
+  },
+  statusText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: Colors.muted,
+    textAlign: 'center',
   },
   grid: {
     flexDirection: 'row',

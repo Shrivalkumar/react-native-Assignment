@@ -1,8 +1,6 @@
-export type Category = {
-  id: string;
-  name: string;
-  image: string;
-};
+// TEMPORARY (A9 checkpoint): Home now loads categories from Supabase. This local list is only
+// used by the category detail screen until A10. IDs match the seeded database IDs (1–6).
+import type { Category } from '@/types/category';
 
 const unsplash = (photoId: string) =>
   `https://images.unsplash.com/photo-${photoId}?w=400&q=70&fm=jpg&fit=crop`;
