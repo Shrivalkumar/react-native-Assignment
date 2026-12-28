@@ -61,3 +61,24 @@ Evidence: Playwright on the Expo web build (390 × 844) + iOS simulator (Expo Go
 | Pending | Wrong password | Offline |
 |---|---|---|
 | ![](docs/screenshots/a17-01-pending-disabled.png) | ![](docs/screenshots/a17-02-wrong-password.png) | ![](docs/screenshots/a17-03-offline.png) |
+
+---
+
+## A18 — Protected profile
+
+- The Home 👤 button now opens [`src/app/profile.tsx`](src/app/profile.tsx). While checking, it shows only "Checking your session…".
+- `getSession()` → no session ⇒ `router.replace('/signup')`. With a session ⇒ `getUser()` (server-verified) ⇒ the profile.
+- The profile shows `user_metadata.full_name`, email, initials and the creation date, with safe fallbacks
+  ([`src/lib/profile.ts`](src/lib/profile.ts)): "CampusStore student", initials from the email, "Unknown" date.
+  Metadata is **display only**; authorization is RLS on the server, not this screen.
+- Distinct states: missing config, **network error → Retry**, **invalid/expired session → Sign In**. Each re-check
+  first resets to `checking`, so a previous user's data is never shown. An `isActive` cleanup flag stops updates after unmount.
+
+| Case | Observed |
+|---|---|
+| Guest taps 👤 | Only "Checking your session…" seen, then `/signup` ✅ |
+| Missing metadata / bad date | `tests/profile.test.mjs`: fallbacks ✅ |
+| Network vs invalid session | test ✅; on-device runs in A19 (needs a stored session) |
+| Signed-in account shows its own name/email | ⏳ to test by student (Confirm email is ON in this project) |
+
+![](docs/screenshots/a18-01-guest-redirected-to-signup.png)
