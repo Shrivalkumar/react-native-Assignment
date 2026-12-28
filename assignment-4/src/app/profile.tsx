@@ -1,9 +1,10 @@
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/colors';
+import { useCart } from '@/context/CartContext';
 import { isNetworkAuthError, toProfileView, type ProfileView } from '@/lib/profile';
 import { supabase, supabaseConfigError } from '@utils/supabase';
 
@@ -18,51 +19,90 @@ export default function ProfileScreen() {
   const router = useRouter();
   const [status, setStatus] = useState<Status>({ kind: 'checking' });
   const [attempt, setAttempt] = useState(0);
+  const { clearCart } = useCart();
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let isActive = true; // cleared on unmount: late responses never update this screen
-    // Never keep a previous user's details on screen while re-checking.
-    setStatus({ kind: 'checking' });
+  // Runs every time the screen gains focus (first open, Back navigation, deep link), not just on
+  // mount, so a session that ended elsewhere can never leave old details on screen.
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true; // cleared on unmount: late responses never update this screen
+      // Never keep a previous user's details on screen while re-checking.
+      setStatus({ kind: 'checking' });
 
-    const check = async () => {
-      if (!supabase) {
-        setStatus({ kind: 'config-error', message: supabaseConfigError ?? 'Supabase is not configured.' });
-        return;
-      }
-
-      try {
-        // 1) Local session: no session → this is a guest.
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (!isActive) return;
-        if (sessionError || !sessionData.session) {
-          router.replace('/signup');
+      const check = async () => {
+        if (!supabase) {
+          setStatus({ kind: 'config-error', message: supabaseConfigError ?? 'Supabase is not configured.' });
           return;
         }
 
-        // 2) Server-confirmed user: getUser validates the access token with Supabase Auth.
-        const { data: userData, error: userError } = await supabase.auth.getUser();
-        if (!isActive) return;
+        try {
+          // 1) Local session: no session → this is a guest.
+          const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+          if (!isActive) return;
+          if (sessionError || !sessionData.session) {
+            router.replace('/signup');
+            return;
+          }
 
-        if (userError || !userData.user) {
-          if (userError && isNetworkAuthError(userError)) setStatus({ kind: 'network-error' });
-          else setStatus({ kind: 'session-invalid' });
-          return;
+          // 2) Server-confirmed user: getUser validates the access token with Supabase Auth.
+          const { data: userData, error: userError } = await supabase.auth.getUser();
+          if (!isActive) return;
+
+          if (userError || !userData.user) {
+            if (userError && isNetworkAuthError(userError)) setStatus({ kind: 'network-error' });
+            else setStatus({ kind: 'session-invalid' });
+            return;
+          }
+
+          setStatus({ kind: 'ready', profile: toProfileView(userData.user) });
+        } catch (e) {
+          if (!isActive) return;
+          setStatus(
+            e instanceof Error && isNetworkAuthError(e)
+              ? { kind: 'network-error' }
+              : { kind: 'session-invalid' }
+          );
         }
+      };
 
-        setStatus({ kind: 'ready', profile: toProfileView(userData.user) });
-      } catch (e) {
-        if (!isActive) return;
-        setStatus(
-          e instanceof Error && isNetworkAuthError(e) ? { kind: 'network-error' } : { kind: 'session-invalid' }
-        );
-      }
+      check();
+      return () => {
+        isActive = false;
+      };
+    }, [attempt, router])
+  );
+
+  const handleLogout = async () => {
+    if (!supabase || signingOut) return;
+    setSigningOut(true);
+    setLogoutError(null);
+
+    const finishLogout = () => {
+      clearCart(); // also cleared by the provider's SIGNED_OUT listener; kept explicit here
+      setStatus({ kind: 'checking' }); // drop the profile from memory before leaving
+      router.replace('/signup');
     };
 
-    check();
-    return () => {
-      isActive = false;
-    };
-  }, [attempt, router]);
+    try {
+      // Local scope: ends this device's session and removes it from storage.
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (!error) return finishLogout();
+
+      // The SDK may already have removed the local session even though the server call failed
+      // (e.g. offline). Report what is actually true on this device rather than guessing.
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) return finishLogout();
+      setLogoutError(`Couldn't sign out: ${error.message}. You are still signed in.`);
+    } catch (e) {
+      setLogoutError(
+        `Couldn't sign out (${e instanceof Error ? e.message : 'unknown error'}). You are still signed in.`
+      );
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   const goHome = () => router.replace('/');
 
@@ -77,7 +117,10 @@ export default function ProfileScreen() {
 
   if (status.kind !== 'ready') {
     const content = {
-      'config-error': { title: 'App not configured', body: status.kind === 'config-error' ? status.message : '' },
+      'config-error': {
+        title: 'App not configured',
+        body: status.kind === 'config-error' ? status.message : '',
+      },
       'network-error': {
         title: "Couldn't reach CampusStore",
         body: 'You appear to be offline. Check your connection and try again.',
@@ -111,7 +154,11 @@ export default function ProfileScreen() {
               <Text style={styles.primaryText}>Sign In</Text>
             </Pressable>
           )}
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={goHome} style={styles.secondary}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to Home"
+            onPress={goHome}
+            style={styles.secondary}>
             <Text style={styles.secondaryText}>Home</Text>
           </Pressable>
         </View>
@@ -136,8 +183,31 @@ export default function ProfileScreen() {
           <Text style={styles.detailValue}>{profile.memberSince}</Text>
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={goHome} style={styles.primary}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to Home"
+          onPress={goHome}
+          style={styles.primary}>
           <Text style={styles.primaryText}>Back to shopping</Text>
+        </Pressable>
+
+        {logoutError && (
+          <Text style={styles.logoutError} accessibilityRole="alert">
+            {logoutError}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Log out"
+          accessibilityState={{ disabled: signingOut, busy: signingOut }}
+          disabled={signingOut}
+          onPress={handleLogout}
+          style={[styles.secondary, styles.logout, signingOut && { opacity: 0.6 }]}>
+          {signingOut ? (
+            <ActivityIndicator color={Colors.danger} />
+          ) : (
+            <Text style={[styles.secondaryText, { color: Colors.danger }]}>Log out</Text>
+          )}
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -195,6 +265,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderRadius: 12,
+  },
+  logout: { borderColor: Colors.danger, alignItems: 'center' },
+  logoutError: {
+    fontSize: 14,
+    color: Colors.danger,
+    backgroundColor: '#FDECEA',
+    borderRadius: 12,
+    padding: 12,
   },
   secondaryText: { color: Colors.navy, fontWeight: '800', fontSize: 15 },
 });

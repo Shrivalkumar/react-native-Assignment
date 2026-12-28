@@ -82,3 +82,41 @@ Evidence: Playwright on the Expo web build (390 × 844) + iOS simulator (Expo Go
 | Signed-in account shows its own name/email | ⏳ to test by student (Confirm email is ON in this project) |
 
 ![](docs/screenshots/a18-01-guest-redirected-to-signup.png)
+
+---
+
+## A19 — Session persistence and logout
+
+- [`utils/supabase.ts`](utils/supabase.ts): `storage: AsyncStorage` on native (the SDK's adapter; web uses the SDK
+  default `localStorage`), `persistSession: true`, `autoRefreshToken: true`. The app never writes tokens or passwords itself.
+- [`src/app/_layout.tsx`](src/app/_layout.tsx): an `AppState` listener calls `startAutoRefresh` in the foreground and
+  `stopAutoRefresh` in the background (native only); the listener is removed on cleanup.
+- Profile → **Log out**: `signOut({ scope: 'local' })`, disabled while pending, clears the basket, then `replace('/signup')`.
+  `CartProvider` also clears the basket on any `SIGNED_OUT` auth event.
+- The profile re-checks the session on **every focus** (`useFocusEffect`), so Back or a deep link can't show old data.
+- **Bug found + fixed:** when the logout request failed (offline), supabase-js still removed the local session, but the
+  screen said "still signed in". It now re-checks `getSession()` after an error: if no session remains, logout completes;
+  the error is shown only if a session really remains.
+- **Session persistence ≠ cart persistence:** the session is stored by the SDK, but the basket is in memory and resets on
+  a restart. Classroom AsyncStorage is unencrypted. That's fine for a dev project, but it isn't a full production
+  security setup (that would need secure storage, device protections, short token lifetimes, etc.).
+
+Tests on web. *Signed-in* cases use **mocked Auth responses** (Playwright fulfils `/auth/v1/user`/`logout` with test users
+A and B), because Confirm email is ON in this project. The invalid-session case uses the **real** server.
+
+| Case | Observed |
+|---|---|
+| Fake/expired token in storage → profile | real server rejects → "Please sign in again" + Sign In ✅ |
+| Offline profile → Retry after reconnect | "Couldn't reach CampusStore" + Retry → profile loads ✅ |
+| Reload (restart) | session read back from storage; profile still shows user A ✅ |
+| Log out with basket `2 items ₹120` | → `/signup`, storage cleared, Back → Home **bar hidden**, guest catalogue loads ✅ |
+| Deep link `/profile` after logout | → `/signup` ✅ |
+| Second account (B, no name metadata) | shows only "CampusStore student / student.b@…" ✅ |
+| Logout while server unreachable | local session still ended → `/signup`; no false "signed out" or "still signed in" claim ✅ |
+| Real accounts: close/reopen app on device, two real users | ⏳ to test by student once test accounts exist |
+
+| Invalid session | Offline | User A | Offline logout | After logout | User B |
+|---|---|---|---|---|---|
+| ![](docs/screenshots/a19-01-invalid-session.png) | ![](docs/screenshots/a19-02-offline-retry.png) | ![](docs/screenshots/a19-03-profile-user-a.png) | ![](docs/screenshots/a19-04-offline-logout-ends-local-session.png) | ![](docs/screenshots/a19-05-after-logout-basket-cleared.png) | ![](docs/screenshots/a19-06-profile-user-b.png) |
+
+Demo: [`docs/demo/a19-session-logout.webm`](docs/demo/a19-session-logout.webm)

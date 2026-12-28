@@ -1,9 +1,28 @@
 import { Stack } from 'expo-router';
+import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import { Colors } from '@/constants/colors';
 import { CartProvider } from '@/context/CartContext';
+import { supabase } from '@utils/supabase';
 
 export default function RootLayout() {
+  // Native only: refresh the auth token while the app is in the foreground and pause it in the
+  // background (Supabase's recommended React Native pattern). The listener is removed on cleanup.
+  useEffect(() => {
+    if (Platform.OS === 'web' || !supabase) return;
+    const client = supabase;
+    if (AppState.currentState === 'active') client.auth.startAutoRefresh();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') client.auth.startAutoRefresh();
+      else client.auth.stopAutoRefresh();
+    });
+    return () => {
+      subscription.remove();
+      client.auth.stopAutoRefresh();
+    };
+  }, []);
+
   return (
     // One CartProvider above every route, so the basket survives navigation between
     // Home, categories and (later) the cart screen. Mounting it inside a screen would

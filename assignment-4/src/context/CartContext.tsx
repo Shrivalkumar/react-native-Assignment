@@ -1,7 +1,8 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import type { CartItem } from '@/types/cart';
 import type { Product } from '@/types/product';
+import { supabase } from '@utils/supabase';
 
 import { addItem, cartTotals, clearItems, countOf, decrementItem, removeItem } from './cartUpdates';
 
@@ -23,6 +24,16 @@ const CartContext = createContext<CartContextValue | undefined>(undefined);
 export function CartProvider({ children }: { children: ReactNode }) {
   // The single source of truth for the basket. In memory only: a cold restart resets it.
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+
+  // Whenever the auth client reports a sign-out (logout button, expired refresh, another tab),
+  // empty the in-memory basket so the next shopper never sees the previous one's selection.
+  useEffect(() => {
+    if (!supabase) return;
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') setCartItems(clearItems());
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   const addToCart = (product: Product) => {
     // Functional update: always builds on the latest state, never a stale copy.
