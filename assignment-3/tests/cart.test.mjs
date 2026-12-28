@@ -121,3 +121,37 @@ test('A13: paise arithmetic avoids floating-point drift', () => {
   const t = cart.cartTotals(cart.addItem(cart.addItem([], dime), twenty));
   assert.equal(t.totalAmount, 0.3); // 0.1 + 0.2 would be 0.30000000000000004
 });
+
+// ---------------- A14 ----------------
+const item80 = product('301', 'Lab Manual', 80);
+const item25 = product('302', 'Graph Paper Pad', 25);
+const build = (pairs) => pairs.reduce((items, [p, n]) => {
+  for (let i = 0; i < n; i++) items = cart.addItem(items, p);
+  return items;
+}, []);
+
+test('A14: ₹80 × 2 and ₹25 × 3 = 5 units, 2 rows, ₹235.00', () => {
+  const items = build([[item80, 2], [item25, 3]]);
+  const t = cart.cartTotals(items);
+  assert.equal(items.length, 2);
+  assert.equal(t.totalItems, 5);
+  assert.equal(rupees(t.totalAmount), '₹235.00');
+  assert.deepEqual(items.map((i) => rupees(cart.lineTotal(i))), ['₹160.00', '₹75.00']);
+});
+
+test('A14: removing the ₹80 row leaves ₹75.00 and the other row untouched', () => {
+  const items = build([[item80, 2], [item25, 3], [pen, 1]]);
+  const after = cart.removeItem(items, '301');
+  assert.deepEqual(after.map((i) => i.product.id), ['302', '102']);
+  assert.equal(after[0], items[1], 'untouched row keeps its identity');
+  assert.equal(rupees(cart.cartTotals(cart.removeItem(build([[item80, 2], [item25, 3]]), '301')).totalAmount), '₹75.00');
+});
+
+test('A14: removeItem with an unknown id is a no-op; clearItems empties everything', () => {
+  const items = build([[item80, 1]]);
+  assert.equal(cart.removeItem(items, 'nope'), items);
+  const cleared = cart.clearItems();
+  assert.deepEqual(cleared, []);
+  assert.deepEqual(cart.cartTotals(cleared), { totalItems: 0, totalAmount: 0 });
+  assert.equal(cart.countOf(cleared, '301'), 0, 'card shows ADD again');
+});

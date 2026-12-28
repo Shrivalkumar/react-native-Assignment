@@ -40,6 +40,16 @@ export function decrementItem(items: CartItem[], productId: string): CartItem[] 
   );
 }
 
+export function removeItem(items: CartItem[], productId: string): CartItem[] {
+  // Unknown id: same array (no-op). Otherwise drop exactly that row, whatever its count.
+  if (!items.some((item) => item.product.id === productId)) return items;
+  return items.filter((item) => item.product.id !== productId);
+}
+
+export function clearItems(): CartItem[] {
+  return [];
+}
+
 export type CartTotals = {
   totalItems: number; // units: two notebooks + one pen = 3
   totalAmount: number; // rupees
@@ -47,11 +57,15 @@ export type CartTotals = {
 
 // Derived from the rows every time: never stored separately, so it can't disagree with the cart.
 // Money is summed in whole paise to avoid floating-point drift (0.1 + 0.2 !== 0.3).
+const linePaise = (item: CartItem) => Math.round(item.product.price * 100) * item.count;
+
+// price × count for one row, in rupees.
+export function lineTotal(item: CartItem): number {
+  return linePaise(item) / 100;
+}
+
 export function cartTotals(items: CartItem[]): CartTotals {
   const totalItems = items.reduce((sum, item) => sum + item.count, 0);
-  const totalPaise = items.reduce(
-    (sum, item) => sum + Math.round(item.product.price * 100) * item.count,
-    0
-  );
+  const totalPaise = items.reduce((sum, item) => sum + linePaise(item), 0);
   return { totalItems, totalAmount: totalPaise / 100 };
 }

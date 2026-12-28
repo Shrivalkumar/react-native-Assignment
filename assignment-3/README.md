@@ -168,3 +168,43 @@ Demo: [`docs/demo/a12-quantity-selector.webm`](docs/demo/a12-quantity-selector.w
 | ![](docs/screenshots/a13-01-three-items-150.png) | ![](docs/screenshots/a13-02-decrease-two-items-90.png) | ![](docs/screenshots/a13-03-empty-bar-hidden.png) | ![](docs/screenshots/a13-04-home-shows-same-summary.png) | ![](docs/screenshots/a13-05-last-item-above-bar.png) | ![](docs/screenshots/a13-06-cart-route-placeholder.png) |
 
 Demo: [`docs/demo/a13-floating-cart-bar.webm`](docs/demo/a13-floating-cart-bar.webm)
+
+---
+
+## A14 — Interactive cart screen
+
+### What changed
+
+- [`src/app/cart.tsx`](src/app/cart.tsx) replaces the placeholder with a `FlatList` of `cartItems`, using
+  `keyExtractor={item => item.product.id}` (one row per product id).
+- [`CartRow`](src/components/CartRow.tsx) is presentational. It receives a `CartItem` and callbacks, and
+  shows the image, name, **package quantity**, **unit price**, **selected count**, **line total** and
+  − / + / Remove buttons. It contains no cart logic of its own.
+- New provider actions (pure helpers in [`cartUpdates.ts`](src/context/cartUpdates.ts)):
+  - `removeFromCart(id)` → `filter` drops exactly that row (an unknown id is a no-op);
+  - `clearCart()` → `[]`;
+  - `lineTotal(item)` is shared by the row and `cartTotals`, so the two can't round differently.
+- **Clear cart** asks for confirmation through [`src/lib/confirm.ts`](src/lib/confirm.ts): a
+  two-button `Alert` on iOS/Android and `window.confirm` on web (react-native-web's `Alert.alert`
+  does nothing, so without this Clear cart would be a silent no-op on web).
+- Footer: total items + total amount from the same derived `cartTotals`.
+- Empty state: when the last row goes (Remove, minus or Clear), the whole screen switches to
+  "Your cart is empty" + **Start Shopping** (`router.dismissTo('/')`). It has no footer, no stale total
+  and no checkout button.
+
+### Acceptance
+
+| Case | Exact-price test | In app (real prices) |
+|---|---|---|
+| ₹80 × 2 + ₹25 × 3 → 5 units, 2 rows, ₹235.00 | ✅ test 13 (lines ₹160.00 + ₹75.00) | ✅ Lab Record Book ₹120 × 2 + Chips ₹30 × 3 → **2 rows, 5 items, ₹330.00** (lines ₹240.00 / ₹90.00) |
+| Remove the ₹80 row → ₹75.00 remains, nothing unrelated disappears | ✅ test 14 (the third row keeps its identity) | ✅ removing the ₹120 row → 1 row, `3 items · ₹90.00`, chips still 3 |
+| Cancel Clear Cart → no change | — | ✅ the dialog "Clear cart? Remove all 3 items…" was dismissed → still 2 rows, `3 items · ₹108.00` |
+| Confirm Clear Cart → empty screen, zero totals, hidden bar | ✅ test 15 | ✅ "Your cart is empty", no footer; Start Shopping → Home with **no bar** |
+| Return to catalogue → cleared products show ADD | ✅ test 15 (`countOf` = 0) | ✅ Snacks: all 3 cards show ADD, no bar |
+| Cart ↔ catalogue in sync after Back | — | ✅ chips 3 → minus in cart → Back: card shows `2`, bar `2 items ₹60.00` |
+
+| Cart: 2 rows, ₹330 | Remove a row | Back: card + bar agree | Cleared → empty state | Catalogue shows ADD again |
+|---|---|---|---|---|
+| ![](docs/screenshots/a14-01-cart-two-rows-five-units.png) | ![](docs/screenshots/a14-02-remove-row.png) | ![](docs/screenshots/a14-03-back-in-sync.png) | ![](docs/screenshots/a14-04-cleared-empty-state.png) | ![](docs/screenshots/a14-05-catalogue-shows-add-again.png) |
+
+Demo: [`docs/demo/a14-cart-screen.webm`](docs/demo/a14-cart-screen.webm)
