@@ -23,3 +23,19 @@ export function addItem(items: CartItem[], product: Product): CartItem[] {
 export function countOf(items: CartItem[], productId: string): number {
   return items.find((item) => item.product.id === productId)?.count ?? 0;
 }
+
+export function decrementItem(items: CartItem[], productId: string): CartItem[] {
+  const existing = items.find((item) => item.product.id === productId);
+
+  // Unknown id: a no-op. Return the same array so React can skip the re-render.
+  if (!existing) return items;
+
+  // Last unit: filter the row out. We never keep an invisible count-0 row.
+  if (existing.count <= 1) {
+    return items.filter((item) => item.product.id !== productId);
+  }
+
+  return items.map((item) =>
+    item.product.id === productId ? { ...item, count: item.count - 1 } : item
+  );
+}

@@ -54,3 +54,38 @@ test('A11: updates never mutate the previous state', () => {
 test('A11: empty initial state reports zero for any id', () => {
   assert.equal(cart.countOf([], '101'), 0);
 });
+
+// ---------------- A12 ----------------
+test('A12: ADD → 1 → plus → 2 → minus → 1 → minus → row removed (ADD again)', () => {
+  let items = cart.addItem([], notebook);
+  assert.equal(cart.countOf(items, '101'), 1);
+  items = cart.addItem(items, notebook);
+  assert.equal(cart.countOf(items, '101'), 2);
+  items = cart.decrementItem(items, '101');
+  assert.equal(cart.countOf(items, '101'), 1);
+  items = cart.decrementItem(items, '101');
+  assert.equal(cart.countOf(items, '101'), 0);
+  assert.equal(items.length, 0, 'no invisible zero-count row is kept');
+});
+
+test('A12: five rapid queued plus presses after the first ADD give 6', () => {
+  // Simulates React applying six queued functional updates in one batch.
+  const queued = Array.from({ length: 6 }, () => (prev) => cart.addItem(prev, notebook));
+  const items = queued.reduce((state, update) => update(state), []);
+  assert.equal(cart.countOf(items, '101'), 6);
+});
+
+test('A12: decreasing an unknown id is a no-op and keeps other rows', () => {
+  let items = cart.addItem(cart.addItem([], notebook), pen);
+  const after = cart.decrementItem(items, 'does-not-exist');
+  assert.equal(after, items, 'same reference: nothing changed');
+  assert.deepEqual(after.map((i) => [i.product.id, i.count]), [['101', 1], ['102', 1]]);
+});
+
+test('A12: decrementing one row never touches another row', () => {
+  let items = cart.addItem(cart.addItem(cart.addItem([], notebook), notebook), pen);
+  const penRow = items[1];
+  items = cart.decrementItem(items, '101');
+  assert.equal(items[1], penRow);
+  assert.equal(cart.countOf(items, '101'), 1);
+});

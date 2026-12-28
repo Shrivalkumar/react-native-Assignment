@@ -9,7 +9,8 @@ type ProductCardProps = {
 };
 
 export default function ProductCard({ product }: ProductCardProps) {
-  const { addToCart, getProductCount } = useCart();
+  const { addToCart, decrementQuantity, getProductCount } = useCart();
+  // Read straight from the shared cart; there is no local count state to drift out of sync.
   const count = getProductCount(product.id);
 
   return (
@@ -26,20 +27,48 @@ export default function ProductCard({ product }: ProductCardProps) {
         <Text style={styles.name} numberOfLines={2}>
           {product.name}
         </Text>
+        {/* Package size from the catalogue, not the selected count. */}
         <Text style={styles.quantity}>{product.quantity}</Text>
 
         <View style={styles.footer}>
           <Text style={styles.price}>₹{product.price}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Add ${product.name}`}
-            onPress={() => addToCart(product)}
-            style={({ pressed }) => [styles.addButton, pressed && styles.addButtonPressed]}>
-            <Text style={styles.addText}>ADD</Text>
-          </Pressable>
+
+          {count === 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${product.name}`}
+              hitSlop={6}
+              onPress={() => addToCart(product)}
+              style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+              <Text style={styles.addText}>ADD</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.stepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Decrease ${product.name}`}
+                hitSlop={6}
+                onPress={() => decrementQuantity(product.id)}
+                style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]}>
+                <Text style={styles.stepText}>−</Text>
+              </Pressable>
+              <Text
+                style={styles.count}
+                accessibilityLabel={`${count} ${product.name} in cart`}
+                accessibilityLiveRegion="polite">
+                {count}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Increase ${product.name}`}
+                hitSlop={6}
+                onPress={() => addToCart(product)}
+                style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]}>
+                <Text style={styles.stepText}>+</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
-        {/* A11 temporary check: the count read back from the shared cart context. */}
-        {count > 0 && <Text style={styles.inCart}>In cart: {count}</Text>}
       </View>
     </View>
   );
@@ -81,7 +110,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
+    flexWrap: 'wrap', // on a very narrow card the controls drop below the price instead of overflowing
+    rowGap: 6,
+    marginTop: 'auto',
+    paddingTop: 8,
   },
   price: {
     fontSize: 16,
@@ -92,22 +124,45 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.navy,
     backgroundColor: Colors.highlighter,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    minWidth: 76,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 8,
   },
-  addButtonPressed: {
+  pressed: {
     opacity: 0.7,
-  },
-  inCart: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.navySoft,
-    marginTop: 6,
   },
   addText: {
     fontSize: 13,
     fontWeight: '800',
     color: Colors.navy,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 76,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: Colors.navy,
+    overflow: 'hidden',
+  },
+  stepButton: {
+    width: 26,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: Colors.highlighter,
+  },
+  count: {
+    minWidth: 24,
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });

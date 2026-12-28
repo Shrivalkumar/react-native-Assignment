@@ -3,11 +3,12 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { CartItem } from '@/types/cart';
 import type { Product } from '@/types/product';
 
-import { addItem, countOf } from './cartUpdates';
+import { addItem, countOf, decrementItem } from './cartUpdates';
 
 type CartContextValue = {
   cartItems: CartItem[];
   addToCart: (product: Product) => void;
+  decrementQuantity: (productId: string) => void;
   getProductCount: (productId: string) => number;
   // A11 temporary testing aid: total units, shown on screen until the floating bar (A13).
   cartCount: number;
@@ -25,12 +26,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setCartItems((prev) => addItem(prev, product));
   };
 
+  const decrementQuantity = (productId: string) => {
+    setCartItems((prev) => decrementItem(prev, productId));
+  };
+
   const getProductCount = (productId: string) => countOf(cartItems, productId);
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.count, 0);
 
   return (
-    <CartContext.Provider value={{ cartItems, addToCart, getProductCount, cartCount }}>
+    <CartContext.Provider value={{ cartItems, addToCart, decrementQuantity, getProductCount, cartCount }}>
       {children}
     </CartContext.Provider>
   );

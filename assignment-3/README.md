@@ -86,3 +86,44 @@ Demo: [`docs/demo/a11-shared-cart.webm`](docs/demo/a11-shared-cart.webm)
 **Why the provider wraps the Stack:** a provider mounted inside `category/[id]` would be created
 again, empty, every time that screen mounts. Then going back and opening another category would
 lose the basket.
+
+---
+
+## A12 — ADD becomes a quantity selector
+
+### What changed
+
+- `decrementItem(items, productId)` in [`cartUpdates.ts`](src/context/cartUpdates.ts):
+  - **unknown id** → returns the **same array** (a no-op, so nothing re-renders);
+  - **count 1** → the row is **filtered out**, so no invisible zero-count rows are kept;
+  - otherwise → `map` copies only that row with `count - 1`.
+- `CartContext` exposes `decrementQuantity(productId)` → `setCartItems(prev => decrementItem(prev, productId))`.
+- [`ProductCard`](src/components/ProductCard.tsx) reads `getProductCount(product.id)` from context and renders
+  **ADD** when it is 0, otherwise **− count +**. The card has **no local count state**.
+- Accessibility labels: `Add <name>`, `Increase <name>`, `Decrease <name>`, and the count reads
+  `"<n> <name> in cart"` (a polite live region). Buttons have `hitSlop` for larger touch targets.
+- Narrow cards: the footer wraps, so the stepper drops under the price rather than overflowing
+  (checked at 320 px with a two-digit count). Product cards are not pressable themselves, so tapping
+  − or + can't trigger any other navigation.
+
+### Why functional updates matter here
+
+Five quick taps can queue five updates before React re-renders. If the code were
+`setCartItems(addItem(cartItems, p))`, every tap would read the same stale `cartItems` and the count
+would end at 2 instead of 6. With `setCartItems(prev => addItem(prev, p))`, React applies each update
+to the result of the one before it.
+
+### Acceptance
+
+| Case | Result |
+|---|---|
+| ADD → 1 → plus → 2 → minus → 1 → minus → ADD | ✅ web run printed `ADD → 1 → 2 → 1 → ADD`; test 5 passes |
+| Rapid plus ×5 after the first ADD | ✅ count **6** (web: five back-to-back clicks with no delay; test 6 replays six queued functional updates) |
+| Decrease an unknown ID (development test) | ✅ test 7: returns the same array, other rows unchanged |
+| Navigate away and return | ✅ Snacks → Stationery → Snacks: cookies still `6`, noodles `1` |
+
+| ADD → stepper | Last minus → ADD | Rapid plus = 6 | Back again: same basket | 320 px wide |
+|---|---|---|---|---|
+| ![](docs/screenshots/a12-01-add-becomes-stepper.png) | ![](docs/screenshots/a12-02-back-to-add-after-last-minus.png) | ![](docs/screenshots/a12-03-rapid-plus-count-6.png) | ![](docs/screenshots/a12-04-return-controls-match-basket.png) | ![](docs/screenshots/a12-05-narrow-320px-two-digit-count.png) |
+
+Demo: [`docs/demo/a12-quantity-selector.webm`](docs/demo/a12-quantity-selector.webm)
