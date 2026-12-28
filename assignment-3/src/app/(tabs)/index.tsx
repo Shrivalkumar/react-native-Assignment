@@ -15,6 +15,7 @@ import CategoryCard from '@/components/CategoryCard';
 import FloatingCartBar, { FLOATING_BAR_SPACE } from '@/components/FloatingCartBar';
 import { Colors } from '@/constants/colors';
 import { useCart } from '@/context/CartContext';
+import { describeRequestError } from '@/lib/errors';
 import { toCategory, type Category } from '@/types/category';
 import { supabase, supabaseConfigError } from '@utils/supabase';
 
@@ -27,10 +28,15 @@ export default function HomeScreen() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Bumped by Retry to run the fetch effect again.
+  const [attempt, setAttempt] = useState(0);
 
   // Fetch categories once per mount.
   useEffect(() => {
     let isActive = true; // set to false on unmount so a late response can't update state
+
+    setLoading(true);
+    setErrorMessage(null);
 
     const loadCategories = async () => {
       if (!supabase) {
@@ -47,7 +53,7 @@ export default function HomeScreen() {
       if (!isActive) return;
 
       if (error) {
-        setErrorMessage(error.message);
+        setErrorMessage(describeRequestError(error.message));
         setCategories([]);
       } else {
         setErrorMessage(null);
@@ -61,7 +67,7 @@ export default function HomeScreen() {
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const handleCategoryPress = (category: Category) => {
     router.push({ pathname: '/category/[id]', params: { id: category.id } });
@@ -130,6 +136,15 @@ export default function HomeScreen() {
             <View style={[styles.statusBox, styles.errorBox]}>
               <Text style={styles.errorTitle}>Couldn&apos;t load categories</Text>
               <Text style={styles.statusText}>{errorMessage}</Text>
+              {supabase && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading categories"
+                  onPress={() => setAttempt((n) => n + 1)}
+                  style={styles.retryButton}>
+                  <Text style={styles.retryText}>Retry</Text>
+                </Pressable>
+              )}
             </View>
           ) : categories.length === 0 ? (
             <View style={styles.statusBox}>
@@ -254,6 +269,17 @@ const styles = StyleSheet.create({
   errorBox: {
     borderColor: Colors.danger,
     backgroundColor: '#FDECEA',
+  },
+  retryButton: {
+    marginTop: 4,
+    backgroundColor: Colors.navy,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  retryText: {
+    color: Colors.highlighter,
+    fontWeight: '700',
   },
   statusTitle: {
     fontSize: 16,

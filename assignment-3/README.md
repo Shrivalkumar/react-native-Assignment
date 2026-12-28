@@ -208,3 +208,120 @@ Demo: [`docs/demo/a13-floating-cart-bar.webm`](docs/demo/a13-floating-cart-bar.w
 | ![](docs/screenshots/a14-01-cart-two-rows-five-units.png) | ![](docs/screenshots/a14-02-remove-row.png) | ![](docs/screenshots/a14-03-back-in-sync.png) | ![](docs/screenshots/a14-04-cleared-empty-state.png) | ![](docs/screenshots/a14-05-catalogue-shows-add-again.png) |
 
 Demo: [`docs/demo/a14-cart-screen.webm`](docs/demo/a14-cart-screen.webm)
+
+---
+
+## A15 — Complete and harden the shopping flow
+
+### State shape and action contracts
+
+```ts
+// src/types/cart.ts
+type CartItem = { product: Product; count: number };
+//   product.quantity = PACKAGE size from the catalogue ("Pack of 6", "750 ml") – never changes
+//   count            = how many packages the shopper SELECTED (1, 2, 3 …)
+
+// src/context/CartContext.tsx  –  useState<CartItem[]>([]) is the ONLY cart state
+```
+
+| Action | Contract |
+|---|---|
+| `addToCart(product)` | If `product.id` is not in the cart, append `{ product, count: 1 }`; otherwise that row gets `count + 1`. Uses a functional update. |
+| `decrementQuantity(id)` | `count - 1`; at 1 the row is **filtered out**. An unknown id → the same array (no-op). |
+| `removeFromCart(id)` | Drops that row whatever its count; an unknown id → no-op. |
+| `clearCart()` | `[]`. The UI asks for confirmation first. |
+| `getProductCount(id)` | The row's `count`, or `0`. |
+| `totalItems`, `totalAmount` | **Derived** on each render by `cartTotals()` (`reduce` over `count` and `price × count` in paise). They are never stored. |
+
+**One product id traced through the app:** `ProductCard` (reads `getProductCount(id)`, calls
+`addToCart` / `decrementQuantity`) → `CartContext` (`setCartItems(prev => …)`) → `FloatingCartBar`
+(`totalItems`/`totalAmount`) → `CartScreen` (`cartItems` rows + the same totals). No screen holds a
+copy of any cart value, so the four surfaces can't drift apart.
+
+**Why the cart resets after a cold restart:** the basket lives only in React state inside
+`CartProvider`. Closing the app (or reloading the web page) destroys the JS runtime and its memory, and
+the provider starts again from `[]`. Nothing is written to AsyncStorage or the database. That is
+intentional at this stage: cart persistence is out of scope, and cart actions never touch Supabase
+(the regression run saw only `GET` requests).
+
+```text
+                   ┌──────────── CartProvider (wraps root Stack, src/app/_layout.tsx) ────────────┐
+                   │ cartItems: CartItem[]     totals = cartTotals(cartItems)  (derived)         │
+                   └──────┬──────────────────┬─────────────────────┬──────────────────────────────┘
+      add/decrement       │                  │ totals              │ rows + totals + remove/clear
+   ┌──────────────────────┴───┐   ┌──────────┴─────────┐   ┌───────┴──────────┐
+   │ ProductCard (Home→cat.)  │   │ FloatingCartBar    │──►│ /cart CartScreen │
+   └──────────────────────────┘   │ (Home + category)  │   └──────────────────┘
+                                  └────────────────────┘
+```
+
+### Bug fixed: no way to recover from a network failure
+
+**Reproduce (before):** open a category with Supabase unreachable (Playwright aborts every
+`/rest/v1/*` request). supabase-js retries 4 times, and after ~8 s the screen shows
+`Couldn't load this category — TypeError: Failed to fetch`. The only button is "Back to Home", so even
+after the connection returns the shopper has to leave the screen, and the raw `TypeError` text means
+nothing to a student.
+
+**Fix:**
+- A **Retry** button on both the category and Home error states. It bumps an `attempt` counter that is
+  in the fetch effect's dependency list, so the same request runs again (stale data is still cleared
+  first, and the `isActive` cleanup still applies).
+- [`src/lib/errors.ts`](src/lib/errors.ts) maps fetch-level failures to "You appear to be offline or the
+  store server is unreachable…" but keeps real database errors (e.g. `permission denied for table products`)
+  word for word, so the A10 request-error case is still distinguishable.
+
+**Verified (after):** offline → friendly message + Retry; requests unblocked → Retry → "3 items on the
+shelf". The basket was kept the whole time (`1 item, ₹60.00`).
+
+A bug I also found and fixed earlier (A14): `Alert.alert` does nothing on react-native-web, so a plain
+Alert-based Clear-cart confirmation would never fire on web → [`src/lib/confirm.ts`](src/lib/confirm.ts).
+
+### Regression matrix (observed 2026-12-28, web build + iOS simulator)
+
+| # | Scenario | Expected | Observed |
+|---|---|---|---|
+| 1 | Notebook ₹85 ×2 (Stationery) → Noodles ₹48 (Snacks) → Water ₹20 ×3 (Bottles) | One basket across 3 categories | Bar: ₹170.00 → ₹218.00 → **6 items ₹278.00** ✅ |
+| 2 | Same moment on all four surfaces | Agree | Water card `3`; category bar, Home bar and cart footer all `6 items ₹278.00`; lines ₹170 / ₹48 / ₹60 ✅ |
+| 3 | In cart: notebook −1, remove Noodles | Totals update everywhere | Footer `4 items ₹145.00`; Home bar `4 items ₹145.00`; Noodles card back to ADD ✅ |
+| 4 | Clear (confirm) → re-add cookies | Bar hides, then re-adding works | Bar `HIDDEN` → `1 item ₹60.00` ✅ |
+| 5 | Valid empty category (Campus Merch) | Empty message, not an error | "0 items on the shelf · Shelf is empty for now" ✅ |
+| 6 | `/category/999` | Not-found screen | "404 · Category not found" ✅ |
+| 7 | Supabase unreachable | Distinct network error, no mock products | "Couldn't load this category / You appear to be offline…" + Retry ✅ (Home: "Couldn't load categories") |
+| 8 | Retry after reconnecting | Recovers, keeps basket | Products load; bar still `1 item ₹60.00` ✅ |
+| 9 | Reload page (cold restart) | Cart resets (documented) | Bar `HIDDEN` after reload ✅ |
+| 10 | Cold deep link `/cart` → Start Shopping | Empty state; no back stack needed | "Your cart is empty" → `replace('/')` → Home ✅ |
+| 11 | Requests made by cart actions | No database writes | Whole flow: `{"GET": 16}`, zero POST/PATCH/DELETE ✅ |
+| 12 | Odd (3) and even (4) catalogue sizes, 320 px width | Equal cards, controls fit | Layout cell keeps the last card half-width; stepper wraps under the price at 320 px ✅ |
+| 13 | iOS simulator (Expo Go): Home, Bottles (odd count), empty `/cart` | Renders, no provider error | ✅ screenshots `ios-a15-*` |
+| 14 | `npx tsc --noEmit` | No errors | ✅ clean |
+| 15 | `npm run test:cart` | All pass | ✅ 15 / 15 |
+
+### Accessibility / quality audit
+
+- Every control has a label: `Add|Increase|Decrease <name>`, `Remove <name> from cart`, `Clear cart`,
+  `Start shopping`, `View cart, N items, total ₹X`, `Retry loading …`, `Back to Home`. Counts are announced as
+  `"<n> <name> in cart"`. Small buttons get `hitSlop`.
+- List keys: products `item.id`, cart rows `item.product.id`, layout filler `'layout-cell'`.
+- Safe areas: the bar sits at the bottom inset (+ tab bar on Home); scroll content reserves
+  `FLOATING_BAR_SPACE` only while the bar is visible; the cart footer is inside a bottom-edge `SafeAreaView`.
+- Money is always `₹x.xx` on cart surfaces; catalogue cards keep the shelf-label style `₹60`.
+
+### Screenshots
+
+| 3 categories → bar | Cart agrees | Re-add after clear | Valid empty category | Invalid category | Offline + Retry | Retry recovered |
+|---|---|---|---|---|---|---|
+| ![](docs/screenshots/a15-01-three-categories-bar.png) | ![](docs/screenshots/a15-02-cart-agrees.png) | ![](docs/screenshots/a15-03-readd-after-clear.png) | ![](docs/screenshots/a15-04-valid-empty-category.png) | ![](docs/screenshots/a15-05-invalid-category.png) | ![](docs/screenshots/a15-06-network-error-with-retry.png) | ![](docs/screenshots/a15-07-retry-recovers-basket-kept.png) |
+
+| iOS Home | iOS odd-count category | iOS empty cart |
+|---|---|---|
+| ![](docs/screenshots/ios-a15-home.png) | ![](docs/screenshots/ios-a15-category-odd-count.png) | ![](docs/screenshots/ios-a15-cart-empty.png) |
+
+Final demo (longer): [`docs/demo/a15-full-shopping-flow.webm`](docs/demo/a15-full-shopping-flow.webm)
+
+### Known limitations
+
+- Cart prices are taken when a product is added. If the store changes a price in Supabase, rows
+  already in the cart keep the old price until they are removed and added again.
+- iOS evidence is limited to screens reachable by deep link (no tap automation on the simulator); the
+  interactive flows were run on the web build.

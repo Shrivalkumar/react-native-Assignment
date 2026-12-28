@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import FloatingCartBar, { FLOATING_BAR_SPACE } from '@/components/FloatingCartBar';
 import ProductCard from '@/components/ProductCard';
 import { Colors } from '@/constants/colors';
+import { describeRequestError } from '@/lib/errors';
 import { useCart } from '@/context/CartContext';
 import { toCategory, type Category } from '@/types/category';
 import { toProduct, type Product } from '@/types/product';
@@ -29,6 +30,8 @@ export default function CategoryScreen() {
   const [category, setCategory] = useState<Category | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Bumped by Retry to run the fetch effect again for the same route id.
+  const [attempt, setAttempt] = useState(0);
 
   // Re-runs whenever the route id changes (e.g. switching categories).
   useEffect(() => {
@@ -67,7 +70,7 @@ export default function CategoryScreen() {
 
       const requestError = categoryResult.error ?? productsResult.error;
       if (requestError) {
-        setErrorMessage(requestError.message);
+        setErrorMessage(describeRequestError(requestError.message));
         setStatus('error');
         return;
       }
@@ -87,7 +90,7 @@ export default function CategoryScreen() {
     return () => {
       isActive = false;
     };
-  }, [routeId]);
+  }, [routeId, attempt]);
 
   const goHome = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -109,9 +112,24 @@ export default function CategoryScreen() {
         <View style={styles.centered}>
           <Text style={styles.errorTitle}>Couldn&apos;t load this category</Text>
           <Text style={styles.mutedText}>{errorMessage}</Text>
-          <Pressable accessibilityRole="button" onPress={goHome} style={styles.backButton}>
-            <Text style={styles.backButtonText}>Back to Home</Text>
-          </Pressable>
+          <View style={styles.actions}>
+            {supabase && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading this category"
+                onPress={() => setAttempt((n) => n + 1)}
+                style={styles.backButton}>
+                <Text style={styles.backButtonText}>Retry</Text>
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to Home"
+              onPress={goHome}
+              style={[styles.backButton, styles.secondaryButton]}>
+              <Text style={[styles.backButtonText, styles.secondaryButtonText]}>Back to Home</Text>
+            </Pressable>
+          </View>
         </View>
       )}
 
@@ -122,7 +140,11 @@ export default function CategoryScreen() {
           <Text style={styles.mutedText}>
             We couldn&apos;t find a category with ID &quot;{routeId || 'unknown'}&quot;.
           </Text>
-          <Pressable accessibilityRole="button" onPress={goHome} style={styles.backButton}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to Home"
+            onPress={goHome}
+            style={styles.backButton}>
             <Text style={styles.backButtonText}>Back to Home</Text>
           </Pressable>
         </View>
@@ -256,6 +278,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 10,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  secondaryButton: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: Colors.navy,
+  },
+  secondaryButtonText: {
+    color: Colors.navy,
   },
   backButtonText: {
     color: Colors.highlighter,
