@@ -1,0 +1,94 @@
+CampusStore Data API (A8)
+
+Root 1. GET all categories
+  GET https://<project-ref>.supabase.co/rest/v1/category?select=id,name,image&order=id.asc [200 OK, 1.88kB, 1657ms]
+  Pass  200 OK
+  Pass  returns at least 5 categories
+  Pass  rows have id, name, image
+  -
+  | 'categories:', '1 Stationery | 2 Snacks | 3 Study Gear
+  |  | 4 Bottles & Sippers | 5 Room Essentials | 6 Campus 
+  | Merch'
+  -
+
+Root 2. GET all products
+  GET https://<project-ref>.supabase.co/rest/v1/products?select=id,name,price,quantity,category_id&order=id.asc [200 OK, 2.74kB, 755ms]
+  Pass  200 OK
+  Pass  returns at least 15 products
+  -
+  | 'product count:', 17
+  -
+
+Root 3. GET products filtered by category_id
+  GET https://<project-ref>.supabase.co/rest/v1/products?select=id,name,price,category_id&category_id=eq.3&order=name.asc [200 OK, 1.42kB, 395ms]
+  Pass  200 OK
+  Pass  only the requested category
+  Pass  non-empty
+  -
+  | 'category', '3', '->', 'Daypack Backpack 22 L, LED Des
+  | k Lamp, Over-Ear Study Headphones, Wireless Mouse'
+  -
+
+Root 4. GET products under 100, sorted by price
+  GET https://<project-ref>.supabase.co/rest/v1/products?select=id,name,price&price=lt.100&order=price.asc [200 OK, 1.41kB, 821ms]
+  Pass  200 OK
+  Pass  all prices < 100
+  Pass  ascending order
+  -
+  | 'prices:', '20, 30, 48, 60, 85'
+  -
+
+Root 5. GET product before write test
+  GET https://<project-ref>.supabase.co/rest/v1/products?select=id,name,price&id=eq.12 [200 OK, 1.13kB, 869ms]
+  Pass  200 OK
+  -
+  | 'before:', 'Packaged Drinking Water', 20
+  -
+
+Root 6. PATCH price with guest key (must be denied)
+  PATCH https://<project-ref>.supabase.co/rest/v1/products?id=eq.12 [401 Unauthorized, 1.22kB, 288ms]
+  Pass  write is denied (401/403)
+  -
+  | 'PATCH status:', 401, '{"code":"42501","details":null,
+  | "hint":"Grant the required privileges to the current r
+  | ole with: GRANT UPDATE ON public.products TO anon;","m
+  | essage":"permission denied for table products"}'
+  -
+
+Root 7. GET product after write test (unchanged)
+  GET https://<project-ref>.supabase.co/rest/v1/products?select=id,name,price&id=eq.12 [200 OK, 1.13kB, 300ms]
+  Pass  200 OK
+  Pass  price unchanged
+  -
+  | 'after:', 'Packaged Drinking Water', 20
+  -
+
+Root 8. POST new product with guest key (must be denied)
+  POST https://<project-ref>.supabase.co/rest/v1/products [401 Unauthorized, 1.22kB, 788ms]
+  Pass  insert is denied (401/403)
+  -
+  | 'POST status:', 401, '{"code":"42501","details":null,"
+  | hint":"Grant the required privileges to the current ro
+  | le with: GRANT INSERT ON public.products TO anon;","me
+  | ssage":"permission denied for table products"}'
+  -
+
+-----------------------------------------------------------------------
+|                         |            executed |              failed |
+--------------------------+---------------------+----------------------
+|              iterations |                   1 |                   0 |
+--------------------------+---------------------+----------------------
+|                requests |                   8 |                   0 |
+--------------------------+---------------------+----------------------
+|            test-scripts |                   8 |                   0 |
+--------------------------+---------------------+----------------------
+|      prerequest-scripts |                   0 |                   0 |
+--------------------------+---------------------+----------------------
+|              assertions |                  16 |                   0 |
+-----------------------------------------------------------------------
+| total run duration: 6s                                              |
+-----------------------------------------------------------------------
+| total data received: 3.47kB (approx)                                |
+-----------------------------------------------------------------------
+| average response time: 734ms [min: 288ms, max: 1657ms, s.d.: 415ms] |
+-----------------------------------------------------------------------
