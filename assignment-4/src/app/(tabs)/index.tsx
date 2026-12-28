@@ -84,7 +84,9 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={styles.headerRow}>
             <View style={styles.brandBlock}>
-              <Text style={styles.appName}>CampusStore</Text>
+              <Text style={styles.appName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                CampusStore
+              </Text>
               <Text style={styles.tagline}>Ready for your next class</Text>
             </View>
             <View style={styles.locationBadge}>
@@ -206,6 +208,7 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     flex: 1,
+    minWidth: 0, // allow shrinking instead of pushing the badge/account button off-screen
   },
   appName: {
     fontSize: 28,
