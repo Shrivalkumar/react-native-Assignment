@@ -1,0 +1,272 @@
+{
+  "info": {
+    "name": "CampusStore Data API (A8)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Read-only verification of the CampusStore Supabase Data API using the PUBLISHABLE key only. Set baseUrl to your project URL and apikey to your publishable key in a Postman environment \u2014 never a secret/service-role key."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": ""
+    },
+    {
+      "key": "apikey",
+      "value": ""
+    },
+    {
+      "key": "categoryId",
+      "value": "3"
+    },
+    {
+      "key": "productId",
+      "value": "12"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. GET all categories",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/category?select=id,name,image&order=id.asc"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const rows = pm.response.json();",
+              "pm.test('returns at least 5 categories', () => pm.expect(rows.length).to.be.at.least(5));",
+              "pm.test('rows have id, name, image', () => rows.forEach(r => pm.expect(r).to.include.keys('id','name','image')));",
+              "console.log('categories:', rows.map(r => r.id + ' ' + r.name).join(' | '));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. GET all products",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products?select=id,name,price,quantity,category_id&order=id.asc"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const rows = pm.response.json();",
+              "pm.test('returns at least 15 products', () => pm.expect(rows.length).to.be.at.least(15));",
+              "console.log('product count:', rows.length);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. GET products filtered by category_id",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products?select=id,name,price,category_id&category_id=eq.{{categoryId}}&order=name.asc"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const rows = pm.response.json();",
+              "pm.test('only the requested category', () => rows.forEach(r => pm.expect(String(r.category_id)).to.eql(pm.variables.get('categoryId'))));",
+              "pm.test('non-empty', () => pm.expect(rows.length).to.be.above(0));",
+              "console.log('category', pm.variables.get('categoryId'), '->', rows.map(r => r.name).join(', '));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. GET products under 100, sorted by price",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products?select=id,name,price&price=lt.100&order=price.asc"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const prices = pm.response.json().map(r => Number(r.price));",
+              "pm.test('all prices < 100', () => prices.forEach(p => pm.expect(p).to.be.below(100)));",
+              "pm.test('ascending order', () => pm.expect(prices).to.eql([...prices].sort((a,b) => a-b)));",
+              "console.log('prices:', prices.join(', '));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. GET product before write test",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products?select=id,name,price&id=eq.{{productId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const row = pm.response.json()[0];",
+              "pm.collectionVariables.set('originalPrice', String(row.price));",
+              "console.log('before:', row.name, row.price);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. PATCH price with guest key (must be denied)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products?id=eq.{{productId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"price\": 20}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('write is denied (401/403)', () => pm.expect(pm.response.code).to.be.oneOf([401, 403]));",
+              "console.log('PATCH status:', pm.response.code, pm.response.text());"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. GET product after write test (unchanged)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products?select=id,name,price&id=eq.{{productId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const row = pm.response.json()[0];",
+              "pm.test('price unchanged', () => pm.expect(String(row.price)).to.eql(pm.collectionVariables.get('originalPrice')));",
+              "console.log('after:', row.name, row.price);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. POST new product with guest key (must be denied)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{apikey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/rest/v1/products",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\": \"Hacked item\", \"image\": \"https://example.com/x.png\", \"quantity\": \"1\", \"price\": 1, \"category_id\": 1}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('insert is denied (401/403)', () => pm.expect(pm.response.code).to.be.oneOf([401, 403]));",
+              "console.log('POST status:', pm.response.code, pm.response.text());"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

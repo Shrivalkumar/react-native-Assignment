@@ -1,0 +1,25 @@
+import type { CartItem } from '../types/cart';
+import type { Product } from '../types/product';
+
+// Pure, immutable cart updates. Each function receives the previous array and returns a
+// NEW array (or the same reference when nothing changes); it never edits an existing
+// row object. CartContext calls them inside functional setCartItems(prev => ...) updates.
+// Identity is always the normalized product.id (string), never the display name.
+
+export function addItem(items: CartItem[], product: Product): CartItem[] {
+  const existing = items.find((item) => item.product.id === product.id);
+
+  if (!existing) {
+    // First add: append a new row.
+    return [...items, { product, count: 1 }];
+  }
+
+  // Repeated add: replace only that row with a copy whose count is one higher.
+  return items.map((item) =>
+    item.product.id === product.id ? { ...item, count: item.count + 1 } : item
+  );
+}
+
+export function countOf(items: CartItem[], productId: string): number {
+  return items.find((item) => item.product.id === productId)?.count ?? 0;
+}
