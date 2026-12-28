@@ -127,3 +127,44 @@ to the result of the one before it.
 | ![](docs/screenshots/a12-01-add-becomes-stepper.png) | ![](docs/screenshots/a12-02-back-to-add-after-last-minus.png) | ![](docs/screenshots/a12-03-rapid-plus-count-6.png) | ![](docs/screenshots/a12-04-return-controls-match-basket.png) | ![](docs/screenshots/a12-05-narrow-320px-two-digit-count.png) |
 
 Demo: [`docs/demo/a12-quantity-selector.webm`](docs/demo/a12-quantity-selector.webm)
+
+---
+
+## A13 — Floating cart summary
+
+### What changed
+
+- `cartTotals(items)` in [`cartUpdates.ts`](src/context/cartUpdates.ts) derives, with `reduce`:
+  - `totalItems` = Σ `count` (units: two notebooks + one pen = **3**, although that is only 2 rows);
+  - `totalAmount` = Σ `price × count`, summed in whole **paise** and divided by 100, so there is no floating-point drift.
+- `CartProvider` calls `cartTotals(cartItems)` on every render and exposes `totalItems` / `totalAmount`.
+  **There is no `useState` for totals.** A second state would have to be updated by every action, and
+  any missed update (for example the decrement-to-zero branch) would leave the bar disagreeing with the
+  rows. Deriving the totals means there is only one source of truth.
+- [`FloatingCartBar`](src/components/FloatingCartBar.tsx): one reusable component showing the
+  count, the amount formatted with `formatRupees` (`₹130.00`, [`src/lib/format.ts`](src/lib/format.ts))
+  and **View Cart**. It returns `null` when the basket is empty.
+  - It is mounted on **Home** (`aboveTabBar`, so it sits above the native bottom tab bar on iOS/Android)
+    and on **category** screens (only once the products have loaded).
+  - Position = safe-area bottom inset + gap (+ tab bar height on Home). Each screen adds
+    `FLOATING_BAR_SPACE` to its scroll padding while the bar is visible, so the last product can still
+    scroll fully above it.
+- `router.push('/cart')` opens [`src/app/cart.tsx`](src/app/cart.tsx), a placeholder that shows the
+  same derived totals (the full screen comes in A14). The A11 temporary counter has been removed.
+
+### Acceptance
+
+| Case | Exact-price test | In app (real catalogue prices) |
+|---|---|---|
+| 2 × ₹50 notebook + 1 × ₹30 pen → 3 items, ₹130.00 | ✅ test 9 | ✅ 2 × ₹60 cookies + 1 × ₹30 chips → `3 items, ₹150.00` |
+| Decrease the notebook once → 2 items, ₹80.00 | ✅ test 10 | ✅ `2 items, ₹90.00` |
+| Remove all units → bar disappears immediately | ✅ test 11 | ✅ bar `HIDDEN` straight after the last minus |
+| View Cart opens the route; Back keeps the basket | — | ✅ `/cart` shows `3 items in 2 rows · ₹669.00`; Back → Study Gear still has the bar `₹669.00` and Mouse `1` |
+| Last catalogue item reachable | — | ✅ Study Gear scrolled to the end: the last card's controls end at y=628, and the bar starts at y=768 |
+| Same item added from several screens | — | ✅ cookies added on Snacks → Home bar `1 item ₹60.00` → reopened Snacks, + → `2 items ₹120.00` |
+
+| 3 items ₹150 | Decrease → ₹90 | Empty → no bar | Home shows the same summary | Last item above the bar | /cart placeholder |
+|---|---|---|---|---|---|
+| ![](docs/screenshots/a13-01-three-items-150.png) | ![](docs/screenshots/a13-02-decrease-two-items-90.png) | ![](docs/screenshots/a13-03-empty-bar-hidden.png) | ![](docs/screenshots/a13-04-home-shows-same-summary.png) | ![](docs/screenshots/a13-05-last-item-above-bar.png) | ![](docs/screenshots/a13-06-cart-route-placeholder.png) |
+
+Demo: [`docs/demo/a13-floating-cart-bar.webm`](docs/demo/a13-floating-cart-bar.webm)

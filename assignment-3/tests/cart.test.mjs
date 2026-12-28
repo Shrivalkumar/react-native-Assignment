@@ -89,3 +89,35 @@ test('A12: decrementing one row never touches another row', () => {
   assert.equal(items[1], penRow);
   assert.equal(cart.countOf(items, '101'), 1);
 });
+
+// ---------------- A13 ----------------
+const rupees = (n) => `₹${n.toFixed(2)}`; // same rule as src/lib/format.ts
+
+test('A13: two ₹50 notebooks + one ₹30 pen = 3 items, ₹130.00', () => {
+  const items = cart.addItem(cart.addItem(cart.addItem([], notebook), notebook), pen);
+  const t = cart.cartTotals(items);
+  assert.equal(items.length, 2, 'two rows');
+  assert.equal(t.totalItems, 3);
+  assert.equal(rupees(t.totalAmount), '₹130.00');
+});
+
+test('A13: decrease the notebook once → 2 items, ₹80.00', () => {
+  let items = cart.addItem(cart.addItem(cart.addItem([], notebook), notebook), pen);
+  items = cart.decrementItem(items, '101');
+  const t = cart.cartTotals(items);
+  assert.equal(t.totalItems, 2);
+  assert.equal(rupees(t.totalAmount), '₹80.00');
+});
+
+test('A13: remove all units → totals are zero (bar hides)', () => {
+  let items = cart.addItem(cart.addItem([], notebook), pen);
+  items = cart.decrementItem(cart.decrementItem(items, '101'), '102');
+  assert.deepEqual(cart.cartTotals(items), { totalItems: 0, totalAmount: 0 });
+});
+
+test('A13: paise arithmetic avoids floating-point drift', () => {
+  const dime = product('201', 'Toffee', 0.1);
+  const twenty = product('202', 'Eraser', 0.2);
+  const t = cart.cartTotals(cart.addItem(cart.addItem([], dime), twenty));
+  assert.equal(t.totalAmount, 0.3); // 0.1 + 0.2 would be 0.30000000000000004
+});

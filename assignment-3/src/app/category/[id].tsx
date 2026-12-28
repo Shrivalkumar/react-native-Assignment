@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import FloatingCartBar, { FLOATING_BAR_SPACE } from '@/components/FloatingCartBar';
 import ProductCard from '@/components/ProductCard';
 import { Colors } from '@/constants/colors';
 import { useCart } from '@/context/CartContext';
@@ -23,7 +24,7 @@ export default function CategoryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const routeId = String(id ?? '');
 
-  const { cartCount, cartItems } = useCart();
+  const { totalItems } = useCart();
   const [status, setStatus] = useState<ScreenStatus>('loading');
   const [category, setCategory] = useState<Category | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -142,17 +143,16 @@ export default function CategoryScreen() {
             )
           }
           columnWrapperStyle={styles.row}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            // Reserve room so the floating bar never covers the last product.
+            totalItems > 0 && { paddingBottom: 16 + FLOATING_BAR_SPACE },
+          ]}
           ListHeaderComponent={
             <View style={styles.listHeader}>
               <Text style={styles.title}>{category.name}</Text>
               <Text style={styles.meta}>
                 {products.length} {products.length === 1 ? 'item' : 'items'} on the shelf
-              </Text>
-              {/* A11 temporary visible cart count (replaced by the floating cart bar in A13). */}
-              <Text style={styles.tempCart} accessibilityLabel={`Cart has ${cartCount} items`}>
-                Cart (temporary counter): {cartCount} {cartCount === 1 ? 'unit' : 'units'} in{' '}
-                {cartItems.length} {cartItems.length === 1 ? 'row' : 'rows'}
               </Text>
             </View>
           }
@@ -167,6 +167,8 @@ export default function CategoryScreen() {
           }
         />
       )}
+
+      {status === 'ready' && <FloatingCartBar />}
     </SafeAreaView>
   );
 }
@@ -204,19 +206,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.muted,
     marginTop: 2,
-  },
-  tempCart: {
-    marginTop: 8,
-    alignSelf: 'flex-start',
-    backgroundColor: '#FFF4D1',
-    borderWidth: 1,
-    borderColor: Colors.highlighter,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.navy,
   },
   gridCell: {
     flex: 1,

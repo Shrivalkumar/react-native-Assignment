@@ -39,3 +39,19 @@ export function decrementItem(items: CartItem[], productId: string): CartItem[] 
     item.product.id === productId ? { ...item, count: item.count - 1 } : item
   );
 }
+
+export type CartTotals = {
+  totalItems: number; // units: two notebooks + one pen = 3
+  totalAmount: number; // rupees
+};
+
+// Derived from the rows every time: never stored separately, so it can't disagree with the cart.
+// Money is summed in whole paise to avoid floating-point drift (0.1 + 0.2 !== 0.3).
+export function cartTotals(items: CartItem[]): CartTotals {
+  const totalItems = items.reduce((sum, item) => sum + item.count, 0);
+  const totalPaise = items.reduce(
+    (sum, item) => sum + Math.round(item.product.price * 100) * item.count,
+    0
+  );
+  return { totalItems, totalAmount: totalPaise / 100 };
+}

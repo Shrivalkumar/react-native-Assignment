@@ -19,6 +19,7 @@ export default function RootLayout() {
         {/* Tabs live inside the root Stack; category detail is pushed on top of them. */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Home' }} />
         <Stack.Screen name="category/[id]" options={{ title: 'Category' }} />
+        <Stack.Screen name="cart" options={{ title: 'Your Cart' }} />
       </Stack>
     </CartProvider>
   );

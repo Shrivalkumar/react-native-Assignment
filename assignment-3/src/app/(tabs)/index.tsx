@@ -12,12 +12,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import CategoryCard from '@/components/CategoryCard';
+import FloatingCartBar, { FLOATING_BAR_SPACE } from '@/components/FloatingCartBar';
 import { Colors } from '@/constants/colors';
+import { useCart } from '@/context/CartContext';
 import { toCategory, type Category } from '@/types/category';
 import { supabase, supabaseConfigError } from '@utils/supabase';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { totalItems } = useCart();
   const [searchQuery, setSearchQuery] = useState('');
   const trimmedQuery = searchQuery.trim();
 
@@ -66,7 +69,11 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          totalItems > 0 && { paddingBottom: 32 + FLOATING_BAR_SPACE },
+        ]}>
         {/* Header: brand on the left, campus location badge on the right */}
         <View style={styles.header}>
           <View style={styles.headerRow}>
@@ -145,6 +152,8 @@ export default function HomeScreen() {
           <Text style={styles.noticeText}>Open 8:00 AM – 11:00 PM, Monday to Saturday.</Text>
         </View>
       </ScrollView>
+
+      <FloatingCartBar aboveTabBar />
     </SafeAreaView>
   );
 }
