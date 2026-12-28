@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,6 +16,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/colors';
 import { validateAuthForm, type AuthErrors, type AuthForm, type AuthMode } from '@/lib/authValidation';
+import { describeRequestError } from '@/lib/errors';
+import { supabase, supabaseConfigError } from '@utils/supabase';
 
 const EMPTY_FORM: AuthForm = { fullName: '', email: '', password: '', confirmPassword: '' };
 
@@ -24,6 +27,10 @@ export default function SignupScreen() {
   const [form, setForm] = useState<AuthForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<AuthErrors>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  // A ref flips synchronously, so a double tap can't start two requests before re-render.
+  const inFlight = useRef(false);
 
   const isSignup = mode === 'signup';
 
@@ -40,20 +47,63 @@ export default function SignupScreen() {
     setForm((prev) => ({ ...prev, password: '', confirmPassword: '' }));
     setErrors({});
     setNotice(null);
+    setFormError(null);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (inFlight.current) return; // ignore repeated presses while a request is pending
     setNotice(null);
+    setFormError(null);
+
     const found = validateAuthForm(mode, form);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    // A16: validation only. This is NOT authentication; nobody is signed in yet.
-    setNotice(
-      isSignup
-        ? `Form looks good, ${form.fullName.trim()}. Account creation is connected in the next update.`
-        : 'Form looks good. Signing in is connected in the next update.'
-    );
+    if (!supabase) {
+      setFormError(supabaseConfigError);
+      return;
+    }
+
+    const email = form.email.trim();
+    const password = form.password; // exactly as typed
+
+    inFlight.current = true;
+    setSubmitting(true);
+    try {
+      const { data, error } = isSignup
+        ? await supabase.auth.signUp({
+            email,
+            password,
+            // Stored by Supabase Auth as user_metadata.full_name. Passwords never touch our tables.
+            options: { data: { full_name: form.fullName.trim() } },
+          })
+        : await supabase.auth.signInWithPassword({ email, password });
+
+      if (error) {
+        setFormError(describeAuthError(error.message));
+        return;
+      }
+
+      // Clear passwords after every completed auth response.
+      setForm((prev) => ({ ...prev, password: '', confirmPassword: '' }));
+
+      // A user object alone is NOT signed in: only a real session grants access.
+      if (!data.session) {
+        setNotice(
+          'Account request received, but no session was created. If email confirmation is on, ' +
+            'open the link sent to your inbox, then sign in.'
+        );
+        return;
+      }
+
+      router.replace('/profile');
+    } catch (e) {
+      // Thrown network failures (offline, DNS) land here instead of crashing the screen.
+      setFormError(describeAuthError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
   };
 
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -86,6 +136,7 @@ export default function SignupScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: mode === m }}
                 accessibilityLabel={m === 'signup' ? 'Sign up mode' : 'Sign in mode'}
+                disabled={submitting}
                 onPress={() => switchMode(m)}
                 style={[styles.segmentItem, mode === m && styles.segmentActive]}>
                 <Text style={[styles.segmentText, mode === m && styles.segmentTextActive]}>
@@ -143,6 +194,12 @@ export default function SignupScreen() {
             />
           )}
 
+          {formError && (
+            <Text style={styles.formError} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+              {formError}
+            </Text>
+          )}
+
           {notice && (
             <Text style={styles.notice} accessibilityLiveRegion="polite">
               {notice}
@@ -152,13 +209,23 @@ export default function SignupScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isSignup ? 'Create account' : 'Sign in'}
+            accessibilityState={{ disabled: submitting, busy: submitting }}
+            disabled={submitting}
             onPress={handleSubmit}
-            style={({ pressed }) => [styles.submit, pressed && styles.pressed]}>
-            <Text style={styles.submitText}>{isSignup ? 'Create account' : 'Sign in'}</Text>
+            style={({ pressed }) => [styles.submit, (pressed || submitting) && styles.pressed]}>
+            {submitting ? (
+              <View style={styles.submitBusy}>
+                <ActivityIndicator color={Colors.highlighter} />
+                <Text style={styles.submitText}>{isSignup ? 'Creating account…' : 'Signing in…'}</Text>
+              </View>
+            ) : (
+              <Text style={styles.submitText}>{isSignup ? 'Create account' : 'Sign in'}</Text>
+            )}
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
+            disabled={submitting}
             onPress={() => switchMode(isSignup ? 'signin' : 'signup')}
             style={styles.switchLink}>
             <Text style={styles.switchText}>
@@ -169,6 +236,16 @@ export default function SignupScreen() {
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+// Short, user-facing auth errors. Never includes tokens or the password.
+function describeAuthError(message: string | null | undefined): string {
+  const text = message ?? '';
+  if (/invalid login credentials/i.test(text)) return 'Email or password is incorrect.';
+  if (/email not confirmed/i.test(text)) return 'Confirm your email from the link we sent, then sign in.';
+  if (/already registered|already exists/i.test(text)) return 'An account with this email already exists. Sign in instead.';
+  if (/rate limit|too many/i.test(text)) return 'Too many attempts. Wait a minute and try again.';
+  return describeRequestError(text || 'Something went wrong. Please try again.');
 }
 
 type FieldProps = TextInputProps & { label: string; error?: string; hint?: string };
@@ -237,6 +314,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
   },
+  formError: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.danger,
+    backgroundColor: '#FDECEA',
+    borderWidth: 1,
+    borderColor: Colors.danger,
+    borderRadius: 12,
+    padding: 12,
+  },
+  submitBusy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   submit: {
     backgroundColor: Colors.navy,
     borderRadius: 12,

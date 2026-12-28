@@ -20,6 +20,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Home' }} />
         <Stack.Screen name="category/[id]" options={{ title: 'Category' }} />
         <Stack.Screen name="cart" options={{ title: 'Your Cart' }} />
+        <Stack.Screen name="profile" options={{ title: 'Profile' }} />
         <Stack.Screen name="signup" options={{ title: 'Account', headerShown: false }} />
       </Stack>
     </CartProvider>
